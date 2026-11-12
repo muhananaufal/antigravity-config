@@ -316,6 +316,14 @@ try {
     if (m && m.pct < 100) tucked.push(m);
   }
   report("a card reached with Tab is never partly hidden under its column heading", tucked.length === 0, tucked);
+  // On a board that can scroll, ArrowDown on the last card shown must neither move focus nor scroll the board (gemini-config-20).
+  const lastShown = await browser.evaluate(`(() => { const cards = [...document.querySelectorAll("a.ticket:not([hidden])")]; const last = cards[cards.length - 1]; last.focus(); document.querySelector(".board").scrollTop = 0; last.focus(); return last.getAttribute("data-key"); })()`);
+  const boardTop = await browser.evaluate(`document.querySelector(".board").scrollTop`);
+  await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await sleep(150);
+  const afterEnd = await browser.evaluate(`({ key: document.activeElement.getAttribute("data-key"), top: document.querySelector(".board").scrollTop, canScroll: document.querySelector(".board").scrollHeight > document.querySelector(".board").clientHeight + 40 })`);
+  report("on a board that scrolls, ArrowDown on the last card shown keeps focus and does not scroll", afterEnd.canScroll && afterEnd.key === lastShown && afterEnd.top === boardTop, { lastShown, boardTop, ...afterEnd });
   await shot("crowded-scrolled-1280");
   await browser.evaluate(`document.querySelector(".board").scrollTop = 0`);
   await click("[data-less]:not([hidden])");
@@ -408,6 +416,53 @@ try {
   await ctrlSlash();
   report("Ctrl+/ does nothing while the date dialog is open", !(await menuOpen()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
   await click("[data-range-cancel]");
+
+  // Indonesian words find the English commands (gemini-config-20).
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "tema");
+  report("typing tema finds the three theme commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
+  await typeInto("[data-palette-input]", "cari");
+  report("typing cari finds the title search", ((await menuLabels())[0] || "") === "Search by title", await menuLabels());
+  await typeInto("[data-palette-input]", "urutkan");
+  report("typing urutkan finds both sort commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Sort by", "Reverse the sort order"]), await menuLabels());
+  await escape();
+  await openTicket(site, "work-alpha-2");
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "kembali");
+  report("on a ticket, typing kembali finds the way back", JSON.stringify(await menuLabels()) === JSON.stringify(["Back to the board"]), await menuLabels());
+  await escape();
+
+  // Arrow keys move between cards (gemini-config-20). The board has Ready: work-alpha-1 and work-beta-1, In progress: work-alpha-2.
+  const arrow = (name, vk) => press(name, name, vk);
+  const focusedKey = () => browser.evaluate(`document.activeElement.getAttribute("data-key") || document.activeElement.tagName + (document.activeElement.matches("[data-title-search]") ? ":search" : "")`);
+  await openBoard(path.join(site, "index.html"));
+  const readyOrder = await browser.evaluate(`[...[...document.querySelectorAll("[data-column]")].find((c) => c.querySelector("h3").textContent.startsWith("Ready")).querySelectorAll("a.ticket:not([hidden])")].map((a) => a.getAttribute("data-key"))`);
+  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  await arrow("ArrowDown", 40);
+  report("ArrowDown in the search box moves to the first card shown", (await focusedKey()) === readyOrder[0], await focusedKey());
+  await arrow("ArrowDown", 40);
+  report("ArrowDown moves to the next card in the column", (await focusedKey()) === readyOrder[1], await focusedKey());
+  const scrollBefore = await browser.evaluate(`document.querySelector(".board").scrollTop`);
+  await arrow("ArrowDown", 40);
+  report("ArrowDown on the last card stays there and the board does not scroll", (await focusedKey()) === readyOrder[1] && (await browser.evaluate(`document.querySelector(".board").scrollTop`)) === scrollBefore, await focusedKey());
+  await arrow("ArrowRight", 39);
+  report("ArrowRight moves to the next column that has cards, at the same row or its last card", (await focusedKey()) === "work-alpha-2", await focusedKey());
+  await arrow("ArrowRight", 39);
+  report("ArrowRight past the last column with cards stays put", (await focusedKey()) === "work-alpha-2", await focusedKey());
+  await arrow("ArrowLeft", 37);
+  report("ArrowLeft goes back to the column before, skipping empty ones", (await focusedKey()) === readyOrder[0], await focusedKey());
+  await arrow("ArrowUp", 38);
+  report("ArrowUp on the first card stays there", (await focusedKey()) === readyOrder[0], await focusedKey());
+  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  await typeInto("[data-title-search]", "import");
+  await browser.evaluate(`(() => { const s = document.querySelector("[data-title-search]"); s.setSelectionRange(6, 6); })()`);
+  await arrow("ArrowLeft", 37);
+  report("ArrowLeft in the search box still moves the text cursor", (await focusedKey()) === "INPUT:search" && (await browser.evaluate(`document.querySelector("[data-title-search]").selectionStart`)) === 5, await focusedKey());
+  await arrow("ArrowDown", 40);
+  report("a filtered-out card is skipped: ArrowDown lands on the only card shown", (await focusedKey()) === "work-beta-1", await focusedKey());
+  await arrow("ArrowUp", 38);
+  report("and the cards hidden by the filter are not reached", (await focusedKey()) === "work-beta-1", await focusedKey());
+  await typeInto("[data-title-search]", "");
 
   // An open page follows the data by itself: no server, no manual reload.
   // A flag set on the page disappears when the page reloads, which is how a reload is told apart from no reload.

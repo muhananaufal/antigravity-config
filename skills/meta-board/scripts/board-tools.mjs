@@ -1170,6 +1170,36 @@ window.__initBoard = function () {
   var PAGE = ${PAGE_SIZE};
   var columns = all("[data-column]");
   var limits = [];
+  // Arrow keys move between cards while a card has the focus (gemini-config-20): up and down in its column, left and right
+  // to the nearest column that has cards, keeping the row or taking that column's last card. Hidden cards are skipped.
+  // At an edge the focus stays and the board does not scroll. Tab still reaches every card, and arrows are not printable
+  // keys, so WCAG 2.2 2.1.4 does not apply.
+  var shownCards = function () { return columns.map(function (col) { return all("a.ticket", col).filter(function (card) { return !card.hidden; }); }); };
+  // Not "MOVES": the date range calendar below declares a var by that name in this same function, and var hoisting lets
+  // its later assignment replace this table (found 2026-11-12: ArrowDown on a card then moved nothing).
+  var CARD_MOVES = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] };
+  var boardBox = document.querySelector(".board");
+  if (boardBox) boardBox.addEventListener("keydown", function (event) {
+    var move = CARD_MOVES[event.key];
+    if (!move || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var card = event.target.closest && event.target.closest("a.ticket");
+    if (!card) return;
+    var cols = shownCards();
+    var at = -1, row = -1;
+    for (var c = 0; c < cols.length && at < 0; c++) { var r = cols[c].indexOf(card); if (r >= 0) { at = c; row = r; } }
+    if (at < 0) return;
+    event.preventDefault();
+    var target = null;
+    if (move[1]) target = cols[at][row + move[1]] || null;
+    else for (var n = at + move[0]; n >= 0 && n < cols.length; n += move[0]) { if (cols[n].length) { target = cols[n][Math.min(row, cols[n].length - 1)]; break; } }
+    if (target) target.focus();
+  });
+  // ArrowDown in the title search goes to the first card shown; left and right keep moving the text cursor.
+  searchBox.addEventListener("keydown", function (event) {
+    if (event.key !== "ArrowDown" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var cols = shownCards();
+    for (var c = 0; c < cols.length; c++) { if (cols[c].length) { event.preventDefault(); cols[c][0].focus(); return; } }
+  });
   var SORTS = {
     updated: function (card) { return Number(card.getAttribute("data-ut")); },
     created: function (card) { return Number(card.getAttribute("data-ct")); },
@@ -1707,15 +1737,15 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   var press = function (selector) { return function () { var el = document.querySelector(selector); if (el) el.click(); }; };
   function commands() {
     var out = [];
-    if (onTicket()) out.push({ label: "Back to the board", run: function () { location.hash = "#board"; } });
+    if (onTicket()) out.push({ label: "Back to the board", words: "kembali papan balik", run: function () { location.hash = "#board"; } });
     else out.push(
-      { label: "Search by title", run: function () { var box = document.querySelector("[data-title-search]"); if (box) box.focus(); } },
-      { label: "Choose a project", run: press("[data-project-open]") },
-      { label: "Date range", run: press("[data-range-open]") },
-      { label: "Sort by", run: press("[data-sort-open]") },
-      { label: "Reverse the sort order", run: press("[data-sort-dir]") });
-    [["light", "Light"], ["dark", "Dark"], ["system", "System"]].forEach(function (theme) {
-      out.push({ label: "Theme: " + theme[1], run: press('[data-theme-set="' + theme[0] + '"]') });
+      { label: "Search by title", words: "cari judul pencarian", run: function () { var box = document.querySelector("[data-title-search]"); if (box) box.focus(); } },
+      { label: "Choose a project", words: "pilih proyek", run: press("[data-project-open]") },
+      { label: "Date range", words: "rentang tanggal waktu", run: press("[data-range-open]") },
+      { label: "Sort by", words: "urutkan urutan", run: press("[data-sort-open]") },
+      { label: "Reverse the sort order", words: "balik arah urutkan urutan terbalik", run: press("[data-sort-dir]") });
+    [["light", "Light", "tema terang"], ["dark", "Dark", "tema gelap"], ["system", "System", "tema sistem otomatis"]].forEach(function (theme) {
+      out.push({ label: "Theme: " + theme[1], words: theme[2], run: press('[data-theme-set="' + theme[0] + '"]') });
     });
     return out;
   }
@@ -1737,7 +1767,7 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   // Every word typed must appear in the command or in the ticket key and title. Tickets join the list only once something is typed.
   function render() {
     var words = input.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
-    var match = function (option) { var label = option.label.toLowerCase(); return words.every(function (word) { return label.indexOf(word) !== -1; }); };
+    var match = function (option) { var label = (option.label + " " + (option.words || "")).toLowerCase(); return words.every(function (word) { return label.indexOf(word) !== -1; }); };
     options = commands().filter(match);
     if (words.length) options = options.concat(tickets().filter(match).slice(0, 8));
     list.replaceChildren();
