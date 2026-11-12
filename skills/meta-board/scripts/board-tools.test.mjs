@@ -457,7 +457,9 @@ let idIdea = null, idNext = null;
   expect("lang: summary, decisions and the owner's words are marked Indonesian", view.body.includes('<span lang="id">Karyawan hanya bisa mengajukan') && view.body.includes('<span lang="id">Dihitung per duty.</span>') && view.body.includes('<span lang="id">per duty aja ya'), view.body.slice(0, 300));
   expect("lang: the tool's own labels stay unmarked", view.body.includes("<footer>Your words.</footer>") && view.body.includes('<b>Chosen.</b> <span lang="id">'));
   expect("status: the filter row carries a visually hidden status region", data.filters.includes('<p class="sr-only" role="status" data-board-status></p>'), data.filters.slice(0, 200));
-  expect("theme: Light and Dark state they are not chosen", /data-theme-set="light" aria-pressed="false"/.test(shell) && /data-theme-set="dark" aria-pressed="false"/.test(shell));
+  expect("menu: the page carries one command menu dialog outside the board and ticket sections", (shell.match(/<dialog class="palette" data-palette /g) || []).length === 1 && shell.indexOf("data-palette ") > shell.lastIndexOf("</section>"));
+  expect("menu: the filter row has a Commands button announcing Ctrl+/", /<button class="chip" type="button" data-palette-open aria-keyshortcuts="Control\+\/">Commands <kbd>Ctrl \/<\/kbd><\/button>/.test(data.filters), data.filters.slice(-400));
+  expect("theme: Light and Dark state they are not chosen",/data-theme-set="light" aria-pressed="false"/.test(shell) && /data-theme-set="dark" aria-pressed="false"/.test(shell));
 }
 
 // --- the page follows the data by itself -----------------------------------------------------------

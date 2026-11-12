@@ -1098,6 +1098,20 @@ const PAGE_STYLE = `<style id="page-style">
   .column-empty { color: var(--muted); font-size: 14px; }
   dialog.range { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); padding: 24px; width: min(700px, calc(100vw - 2rem)); }
   dialog.range::backdrop { background: rgb(0 0 0 / .45); }
+  /* The command menu sits high on the screen like a search box; the chosen option uses the pressed-chip colours. */
+  dialog.palette { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); padding: 12px; width: min(560px, calc(100vw - 2rem)); margin-top: 12vh; }
+  dialog.palette::backdrop { background: rgb(0 0 0 / .45); }
+  dialog.palette input { width: 100%; box-sizing: border-box; font: 500 16px var(--body); color: var(--ink); background: var(--canvas); border: 1px solid var(--muted); border-radius: 12px; padding: 12px 14px; }
+  dialog.palette input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  dialog.palette ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: min(360px, 50vh); overflow-y: auto; }
+  dialog.palette [role="option"] { padding: 10px 12px; border-radius: 10px; cursor: pointer; font: 500 15px var(--body); }
+  dialog.palette [role="option"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+  dialog.palette .column-empty { margin: 10px 12px; }
+  .palette-key { font: 600 13px var(--mono); }
+  .palette-help { margin: 10px 4px 2px; color: var(--muted); font-size: 13px; }
+  .palette-help kbd, [data-palette-open] kbd { font: 600 12px var(--mono); border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 5px; }
+  [data-palette-open] { white-space: nowrap; }
+  @media (max-width: 1000px) { [data-palette-open] kbd { display: none; } }
   /* The dialog keeps one rhythm: 12px between buttons, 20px between its four blocks. */
   .range-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 20px; }
   .range-row h3 { margin: 0; }
@@ -1457,6 +1471,7 @@ function boardFragments(tickets, projects) {
           </div>
         </div>
         <button class="chip" type="button" data-sort-dir aria-label="Descending; switch to ascending">&darr;</button>
+        <button class="chip" type="button" data-palette-open aria-keyshortcuts="Control+/">Commands <kbd>Ctrl /</kbd></button>
       </div>
       <p class="sr-only" role="status" data-board-status></p>
 ${RANGE_DIALOG}`,
@@ -1670,6 +1685,119 @@ const WATCH_SCRIPT = `<script id="watch-script">
 })();
 </script>`;
 
+// The command menu (gemini-config-19): a dialog opened with Ctrl+/ or the Commands button, on the board and on a ticket.
+const PALETTE_DIALOG = `      <dialog class="palette" data-palette aria-label="Command menu">
+        <input type="text" data-palette-input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Type a command or a ticket" placeholder="Type a command or a ticket" autocomplete="off" spellcheck="false">
+        <ul id="palette-list" role="listbox" aria-label="Commands and tickets" data-palette-list></ul>
+        <p class="column-empty" data-palette-empty hidden>No command or ticket matches.</p>
+        <p class="palette-help"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> choose &middot; <kbd>Enter</kbd> run &middot; <kbd>Esc</kbd> close</p>
+      </dialog>`;
+
+const PALETTE_SCRIPT = `<script id="palette-script">
+(function () {
+  var dialog = document.querySelector("[data-palette]");
+  if (!dialog) return;
+  var input = dialog.querySelector("[data-palette-input]");
+  var list = dialog.querySelector("[data-palette-list]");
+  var empty = dialog.querySelector("[data-palette-empty]");
+  var options = [];
+  var active = 0;
+  var plain = function (html) { var box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
+  var onTicket = function () { var key = decodeURIComponent(location.hash.slice(1)); return key !== "" && key !== "board"; };
+  var press = function (selector) { return function () { var el = document.querySelector(selector); if (el) el.click(); }; };
+  function commands() {
+    var out = [];
+    if (onTicket()) out.push({ label: "Back to the board", run: function () { location.hash = "#board"; } });
+    else out.push(
+      { label: "Search by title", run: function () { var box = document.querySelector("[data-title-search]"); if (box) box.focus(); } },
+      { label: "Choose a project", run: press("[data-project-open]") },
+      { label: "Date range", run: press("[data-range-open]") },
+      { label: "Sort by", run: press("[data-sort-open]") },
+      { label: "Reverse the sort order", run: press("[data-sort-dir]") });
+    [["light", "Light"], ["dark", "Dark"], ["system", "System"]].forEach(function (theme) {
+      out.push({ label: "Theme: " + theme[1], run: press('[data-theme-set="' + theme[0] + '"]') });
+    });
+    return out;
+  }
+  function tickets() {
+    var data = window.__board;
+    if (!data) return [];
+    return Object.keys(data.tickets).map(function (key) {
+      var title = plain(data.tickets[key].title);
+      return { label: key + " · " + title, key: key, title: title, run: function () { location.hash = "#" + encodeURIComponent(key); } };
+    });
+  }
+  function choose(index) {
+    active = Math.max(0, Math.min(index, options.length - 1));
+    Array.prototype.forEach.call(list.children, function (item, n) { item.setAttribute("aria-selected", String(n === active)); });
+    var current = list.children[active];
+    input.setAttribute("aria-activedescendant", current ? current.id : "");
+    if (current) current.scrollIntoView({ block: "nearest" });
+  }
+  // Every word typed must appear in the command or in the ticket key and title. Tickets join the list only once something is typed.
+  function render() {
+    var words = input.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+    var match = function (option) { var label = option.label.toLowerCase(); return words.every(function (word) { return label.indexOf(word) !== -1; }); };
+    options = commands().filter(match);
+    if (words.length) options = options.concat(tickets().filter(match).slice(0, 8));
+    list.replaceChildren();
+    options.forEach(function (option, index) {
+      var item = document.createElement("li");
+      item.id = "palette-option-" + index;
+      item.setAttribute("role", "option");
+      if (option.key) {
+        var key = document.createElement("span");
+        key.className = "palette-key";
+        key.textContent = option.key;
+        var title = document.createElement("span");
+        title.lang = "id";
+        title.textContent = option.title;
+        item.append(key, " · ", title);
+      } else item.textContent = option.label;
+      // Keep the focus in the input while the pointer picks an option.
+      item.addEventListener("mousedown", function (event) { event.preventDefault(); });
+      item.addEventListener("click", function () { choose(index); run(); });
+      list.appendChild(item);
+    });
+    empty.hidden = options.length > 0;
+    choose(0);
+  }
+  // The dialog closes first, which hands the focus back to where it was; the command then acts from there.
+  function run() { var option = options[active]; if (!option) return; dialog.close(); option.run(); }
+  function open() {
+    if (dialog.open || document.querySelector("dialog[open]")) return;
+    input.value = "";
+    render();
+    dialog.showModal();
+    input.focus();
+  }
+  input.addEventListener("input", render);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "ArrowDown") { event.preventDefault(); choose(active + 1); }
+    else if (event.key === "ArrowUp") { event.preventDefault(); choose(active - 1); }
+    else if (event.key === "Enter") { event.preventDefault(); run(); }
+  });
+  dialog.addEventListener("click", function (event) {
+    var box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+  });
+  document.addEventListener("click", function (event) { if (event.target.closest && event.target.closest("[data-palette-open]")) open(); });
+  // Ctrl+/ (Cmd+/ on a Mac). Chrome keeps Ctrl+K for its address bar even when the page has focus (tried 2026-11-12).
+  // No shortcut is a single printable key, so typing never triggers one (WCAG 2.2 2.1.4).
+  document.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.code === "Slash" || event.key === "/")) {
+      event.preventDefault();
+      if (dialog.open) dialog.close(); else open();
+      return;
+    }
+    // Escape on a ticket goes back to the board, unless it is closing something first (a menu, a list or a dialog).
+    if (event.key === "Escape" && !event.defaultPrevented && onTicket() && !document.querySelector("dialog[open]") && !document.querySelector("[data-picker-panel]:not([hidden])")) {
+      location.hash = "#board";
+    }
+  });
+})();
+</script>`;
+
 /** The one page. Its sections and header slots are empty; the view script fills them from data.js. */
 function makeShell(template, build) {
   const sections = [
@@ -1699,8 +1827,9 @@ function makeShell(template, build) {
   html = swap(html, /\s*<footer class="doc">[^]*?<\/footer>/, "");
   html = swap(html, "</head>", `${PAGE_STYLE}\n</head>`);
   html = swap(html, "<main>", '<main>\n    <p class="appbar" data-slot="appbar" hidden><a href="#board">&larr; Back to the board</a></p>');
+  html = swap(html, "</main>", `${PALETTE_DIALOG}\n  </main>`);
   html = swap(html, "<body>", '<body class="view-board">');
-  return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
+  return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n${PALETTE_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
 }
 
 // Files this tool writes into the pages folder. data.js and stamp.js start with this line, index.html ends with REPORT_MARK.
