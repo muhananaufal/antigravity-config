@@ -69,6 +69,21 @@ Alat dipanggil dengan `node ~/.gemini/config/skills/meta-board/scripts/board-too
 
 **Tautan dokumen** (`board link`) memakai path absolut bila dokumennya di luar repo atau dibuka dari papan: path absolut tampil sebagai tautan `file:///` yang bisa diklik dari halaman papan yang dibuka dari disk, sedangkan path relatif tampil sebagai teks.
 
+### Rekap per klien
+
+Untuk pekerjaan freelance: di akhir bulan user melihat apa yang dikerjakan untuk tiap klien tanpa mengingat-ingat, sebagai bahan laporan kemajuan dan tagihan. Dijalankan saat user meminta ("rekap klien bulan ini", "rekap Oktober"), tidak otomatis.
+
+| Hal | Aturannya |
+| :--- | :--- |
+| Proyek yang dihitung | Tiap folder langsung di bawah `C:/Projects/freelance`; satu folder = satu aplikasi = satu laporan. Folder berawalan titik dilewati. Folder tanpa tiket dan tanpa commit di bulan itu disebut satu baris, tidak dibuatkan laporan. |
+| Bahan | Tiket proyek itu (`board export --project <kunci>`, dipakai di sini karena rekap butuh tanggal tiap tiket; ini satu-satunya pengecualian dari §0 butir 7 dan hanya untuk satu proyek per panggilan) dan `git log --since=<awal bulan> --until=<awal bulan berikutnya>` di foldernya. |
+| Isi laporan | **Selesai bulan ini** (tiket `done` dengan tanggal selesainya), **sedang berjalan** (`doing`, `review`), **menunggu keputusan klien** (pertanyaan terbuka yang penjawabnya klien), dan **ringkasan commit** yang dikelompokkan per tiket. Tiap baris menyebut hasilnya bagi pengguna aplikasi. |
+| Yang TIDAK masuk laporan klien | `note`, keputusan agen, `unverified`, `sources`, kalimat user, nama branch, dan apa pun dari `shared/LEARNED.md`. Yang diambil dari tiket hanya `title`, `summary`, `done_when`, status, dan tanggalnya. |
+| Perkiraan waktu | Dihitung dari hari yang punya commit dan rentang tanggal tiket, dan **selalu ditulis sebagai perkiraan kasar** dengan cara hitungnya. Untuk tagihan per jam, user yang mengoreksi; agen tidak menulis jam tagih. |
+| Referensi harga dan jam | Hanya dari berkas rujukan milik user `C:/Projects/freelance/.reports/_reference/rates.md`, yang tiap barisnya punya sumber, tanggal, wilayah, dan satuan. Urutan sumber: riwayat user sendiri (tagihan, estimasi, durasi tiket), lalu survei atau tabel tarif yang dipublikasikan. Berkasnya belum ada atau barisnya tidak cocok → laporan menulis "referensi belum tersedia". **Angka dari ingatan model DILARANG**, dan agen tidak pernah mengisi harga final. Referensi tampil di bagian tersendiri untuk user, bukan di bagian yang dikirim ke klien. |
+| Keluaran | Dokumen lewat `skills/meta-prd/SKILL.md` (jenis laporan kemajuan) di `C:/Projects/freelance/.reports/<nama-folder>/<nama-folder>-progress-<YYYY-MM>.html`, lalu `board link` dari tiket yang dirangkum. Rekap bulan yang sama dijalankan ulang → berkas lama ditunjukkan dulu ke user, tidak ditimpa diam-diam. |
+| Sebelum dikirim ke klien | Agen berhenti setelah dokumennya lulus `check` dan dirender. Mengirim adalah urusan user. |
+
 ---
 
 ## §2. Mengisi Tiket
