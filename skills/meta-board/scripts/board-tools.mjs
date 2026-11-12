@@ -1027,7 +1027,8 @@ const PAGE_STYLE = `<style id="page-style">
      and the theme switch stays for the theme script the menu clicks. A ticket page keeps the header card. */
   body.view-board .wrap > main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: 16px; min-height: 0; }
   body.view-board header.doc { display: flex; align-items: center; padding: 0; border: 0; border-radius: 0; background: none; }
-  body.view-board #filters { display: contents; }
+  /* Out of the grid: with display: contents its slot became a row of its own and pushed an empty board down (2026-11-12). */
+  body.view-board #filters { position: absolute; width: 0; height: 0; overflow: hidden; }
   main .filters, header.doc .theme-switch { display: none; }
   body.view-board #board { align-self: stretch; margin-top: 0; }
   body.view-board #board, body.view-board #board > [data-slot] { min-height: 0; display: flex; flex-direction: column; }
@@ -1039,7 +1040,6 @@ const PAGE_STYLE = `<style id="page-style">
   header.doc h1 { margin-bottom: 0; }
   header.doc .meta { margin: 12px 0 0; }
   @media print { header.doc .theme-switch { display: none; } }
-  .appbar { margin: 0 0 16px; font-weight: 600; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* The title takes focus when a ticket opens so the change is announced; it is not a control, so no ring. */
   header.doc h1[tabindex]:focus { outline: none; }
@@ -1110,12 +1110,8 @@ const PAGE_STYLE = `<style id="page-style">
   .palette-heading { margin: 12px 12px 0; font: 700 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .palette-current { margin-left: 10px; font: 600 11px var(--mono); text-transform: uppercase; }
   /* The one way into the command menu on every page; its colours are the pressed-chip colours. */
-  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 6; display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 700 15px var(--body); box-shadow: 0 10px 28px rgb(0 0 0 / .28); cursor: pointer; }
+  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 6; display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 24px var(--mono); box-shadow: 0 10px 28px rgb(0 0 0 / .28); cursor: pointer; }
   .fab:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-  /* The shared kbd style gives a white background; on the button the hint takes the button's own colours instead. */
-  .fab kbd { font: 600 12px var(--mono); background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
-  .fab-count { background: var(--on-accent); color: var(--accent); border-radius: 999px; padding: 2px 9px; font: 700 12px var(--mono); }
-  @media (max-width: 1000px) { .fab kbd { display: none; } }
   @media print { .fab { display: none; } }
   /* The dialog keeps one rhythm: 12px between buttons, 20px between its four blocks. */
   .range-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 20px; }
@@ -1428,10 +1424,22 @@ window.__initBoard = function () {
     setDir: function (value) { state.dir = value; apply(); },
     clearDates: function () { state.from = ""; state.to = ""; apply(); },
     openDates: function () { openButton.click(); },
-    active: function () { return (state.project ? 1 : 0) + (state.from ? 1 : 0) + (state.title.trim() ? 1 : 0); }
+    // The starting values of state above: the menu marks them as the default choice.
+    defaults: { sort: "updated", dir: "desc" }
   };
-  // The date dialog is opened from the menu now; when it closes, the focus goes to the Commands button.
-  dialog.addEventListener("close", function () { var fab = document.querySelector(".fab"); if (fab) setTimeout(function () { fab.focus(); }, 0); });
+  // The date dialog is opened from the menu now. Cancel and Escape go back to the menu (owner, 2026-11-12); Apply closes
+  // everything and hands the focus to the menu button, since the button that used to open the dialog is hidden.
+  var applied = false;
+  dialog.querySelector("[data-range-apply]").addEventListener("click", function () { applied = true; }, true);
+  dialog.addEventListener("close", function () {
+    var back = !applied;
+    applied = false;
+    setTimeout(function () {
+      if (back && window.__openMenu) { window.__openMenu(); return; }
+      var fab = document.querySelector(".fab");
+      if (fab) fab.focus();
+    }, 0);
+  });
   apply();
 };
 </script>`;
@@ -1645,7 +1653,6 @@ const VIEW_SCRIPT = `<script id="view-script">
     document.getElementById("filters").hidden = onTicket;
     document.getElementById("board").hidden = onTicket;
     document.getElementById("ticket").hidden = !onTicket;
-    slot("appbar").hidden = !onTicket;
     slot("eyebrow").hidden = !t;
     slot("meta").hidden = !t;
     var h1 = document.querySelector("header.doc h1");
@@ -1664,8 +1671,8 @@ const VIEW_SCRIPT = `<script id="view-script">
         document.title = "No such ticket";
       }
     } else {
-      h1.textContent = "Board";
-      document.title = "Board";
+      h1.textContent = "Aetheris Board";
+      document.title = "Aetheris Board";
       if (!boardShown) {
         slot("filters").innerHTML = data.filters;
         slot("board").innerHTML = data.board;
@@ -1750,7 +1757,7 @@ const PALETTE_DIALOG = `      <dialog class="palette" data-palette aria-label="C
       </dialog>`;
 
 // The floating Commands button (gemini-config-20, option A): the one way into the menu on the board and on a ticket.
-const PALETTE_BUTTON = `      <button class="fab" type="button" data-palette-open aria-keyshortcuts="Control+/"><span>Commands</span> <kbd>Ctrl /</kbd><span class="fab-count" data-filter-count hidden></span></button>`;
+const PALETTE_BUTTON = `      <button class="fab" type="button" data-palette-open aria-keyshortcuts="Control+/" aria-label="Command menu (Ctrl /)">/</button>`;
 
 const PALETTE_SCRIPT = `<script id="palette-script">
 (function () {
@@ -1760,7 +1767,6 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   var list = dialog.querySelector("[data-palette-list]");
   var empty = dialog.querySelector("[data-palette-empty]");
   var heading = dialog.querySelector("[data-palette-heading]");
-  var count = document.querySelector("[data-filter-count]");
   var HINT = "Search titles or type a command";
   var options = [];
   var active = 0;
@@ -1771,8 +1777,8 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   var filters = function () { return !onTicket() && window.__boardFilters ? window.__boardFilters : null; };
   var THEMES = [["light", "Light"], ["dark", "Dark"], ["system", "System"]];
   var themeNow = function () { var theme = document.documentElement.getAttribute("data-theme"); return theme === "light" ? "Light" : theme === "dark" ? "Dark" : "System"; };
-  function choices(title, items, current, pick) {
-    return { title: title, options: items.map(function (item) { return { label: item[1], current: item[0] === current, run: function () { pick(item[0]); } }; }) };
+  function choices(title, items, current, pick, fallback) {
+    return { title: title, options: items.map(function (item) { return { label: item[1], current: item[0] === current, standard: item[0] === fallback, run: function () { pick(item[0]); } }; }) };
   }
   // Every setting shows its current value, so what is active can be read in the menu itself (owner, 2026-11-12).
   function settings() {
@@ -1785,11 +1791,12 @@ const PALETTE_SCRIPT = `<script id="palette-script">
       out.push({ label: "Date: " + s.dateLabel, words: "rentang tanggal waktu", run: f.openDates });
       if (s.from) out.push({ label: "Clear the date range", words: "hapus tanggal", run: f.clearDates });
       if (s.title.trim()) out.push({ label: 'Clear the title filter "' + s.title.trim() + '"', words: "hapus judul cari", run: function () { f.setTitle(""); } });
-      out.push({ label: "Sort: " + s.sortLabel, words: "urutkan urutan", open: function () { return choices("Sort by", f.sorts(), s.sort, f.setSort); } });
-      out.push({ label: "Order: " + (s.dir === "asc" ? "ascending" : "descending"), words: "balik arah urutkan urutan terbalik", run: function () { f.setDir(s.dir === "asc" ? "desc" : "asc"); } });
+      out.push({ label: "Sort: " + s.sortLabel, words: "urutkan urutan", open: function () { return choices("Sort by", f.sorts(), s.sort, f.setSort, f.defaults.sort); } });
+      out.push({ label: "Order: " + (s.dir === "asc" ? "ascending" : "descending"), words: "balik arah urutkan urutan terbalik", open: function () { return choices("Order", [["desc", "Descending"], ["asc", "Ascending"]], s.dir, f.setDir, f.defaults.dir); } });
     }
     out.push({ label: "Theme: " + themeNow(), words: "tema terang gelap sistem", open: function () {
-      return choices("Theme", THEMES, themeNow().toLowerCase(), function (value) { var button = document.querySelector('[data-theme-set="' + value + '"]'); if (button) button.click(); });
+      // System is the theme a page starts with when nothing is stored.
+      return choices("Theme", THEMES, themeNow().toLowerCase(), function (value) { var button = document.querySelector('[data-theme-set="' + value + '"]'); if (button) button.click(); }, "system");
     } });
     return out;
   }
@@ -1842,13 +1849,14 @@ const PALETTE_SCRIPT = `<script id="palette-script">
         label.append(key, " · ", title);
       } else label.textContent = option.label;
       item.appendChild(label);
-      if (option.current) {
+      [["current", option.current], ["default", option.standard]].forEach(function (flag) {
+        if (!flag[1]) return;
         var mark = document.createElement("span");
         mark.className = "palette-current";
-        mark.setAttribute("data-current", "");
-        mark.textContent = "current";
+        mark.setAttribute("data-" + flag[0], "");
+        mark.textContent = flag[0];
         item.appendChild(mark);
-      }
+      });
       // Keep the focus in the input while the pointer picks an option.
       item.addEventListener("mousedown", function (event) { event.preventDefault(); });
       item.addEventListener("click", function () { choose(index); run(); });
@@ -1889,17 +1897,8 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
   document.addEventListener("click", function (event) { if (event.target.closest && event.target.closest("[data-palette-open]")) open(); });
-  // The floating button counts the active filters, so a board that shows fewer cards says why without opening the menu.
-  function badge() {
-    var f = filters();
-    var n = f ? f.active() : 0;
-    if (!count) return;
-    count.hidden = n === 0;
-    count.textContent = n ? n + " active" : "";
-  }
-  document.addEventListener("board:filters", badge);
-  window.addEventListener("hashchange", badge);
-  badge();
+  // The board's date dialog goes back to this menu when it is cancelled.
+  window.__openMenu = open;
   // Ctrl+/ (Cmd+/ on a Mac). Chrome keeps Ctrl+K for its address bar even when the page has focus (tried 2026-11-12).
   // No shortcut is a single printable key, so typing never triggers one (WCAG 2.2 2.1.4).
   document.addEventListener("keydown", function (event) {
@@ -1940,11 +1939,10 @@ function makeShell(template, build) {
   html = swap(html, /<html lang="[a-z-]+"/, '<html lang="en"');
   for (const [from, to] of [['aria-label="Daftar isi"', 'aria-label="Contents"'], ["<p>Isi</p>", "<p>Contents</p>"], ["<summary>Daftar isi</summary>", "<summary>Contents</summary>"],
     ['aria-label="Tema halaman"', 'aria-label="Page theme"'], [">Terang<", ">Light<"], [">Gelap<", ">Dark<"], [">Sistem<", ">System<"]]) html = swap(html, from, to);
-  for (const [key, value] of Object.entries({ JUDUL_TAB: "Board", JUDUL: "Board" })) html = swap(html, `{{${key}}}`, value);
+  for (const [key, value] of Object.entries({ JUDUL_TAB: "Aetheris Board", JUDUL: "Aetheris Board" })) html = swap(html, `{{${key}}}`, value);
   // No footer line: on the board nothing sits below the columns, and a ticket ends with its history.
   html = swap(html, /\s*<footer class="doc">[^]*?<\/footer>/, "");
   html = swap(html, "</head>", `${PAGE_STYLE}\n</head>`);
-  html = swap(html, "<main>", '<main>\n    <p class="appbar" data-slot="appbar" hidden><a href="#board">&larr; Back to the board</a></p>');
   html = swap(html, "</main>", `${PALETTE_DIALOG}\n${PALETTE_BUTTON}\n  </main>`);
   html = swap(html, "<body>", '<body class="view-board">');
   return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n${PALETTE_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
