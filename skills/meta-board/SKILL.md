@@ -36,6 +36,7 @@ Alat dipanggil dengan `node ~/.gemini/config/skills/meta-board/scripts/board-too
 | Kejadian | Yang dilakukan |
 | :--- | :--- |
 | Awal sesi di sebuah proyek | `board list --project <nama-folder> --waiting`, lalu `board list --project <nama-folder> --status doing`. Sebut hasilnya ke user dalam satu atau dua baris. Kosong → tidak perlu disebut. |
+| User masuk atau kembali ke sebuah proyek ("lanjut proyek X", pindah dari proyek lain, membuka sesi di folder proyek) | Sajikan **kartu "tadi sampai mana"**, paling banyak delapan baris: tiket `doing` dan `review` beserta kriteria selesai yang belum terpenuhi; tiket yang menunggu user; branch aktif dan jumlah berkas yang belum di-commit (`git status --short`); catatan terakhir (`board show <kunci>` bagian riwayat, atau handover terbaru di folder proyek). Bagian yang kosong dibuang. Kartu hanya membaca, tidak mengubah apa pun. |
 | Sebelum menyajikan panel | `board search "<kata kunci>" --project <nama-folder>`. Keputusan lama yang menyangkut hal yang sama dibuka (`show`) dan disebut di panel; memutuskan ulang hal yang sudah diputuskan tanpa menyebutnya adalah cacat panel. |
 | User menyetujui panel (perubahan kecil ke atas) | Tulis berkas tiket, `board add --file <berkas> --dir <root proyek>`. **Sebelum** membuat branch dan menulis kode. |
 | User melempar ide yang belum mau dikerjakan | `board add` dengan `"status": "idea"`. Cukup judul dan ringkasan. |
