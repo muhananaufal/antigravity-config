@@ -45,6 +45,10 @@ try {
   const toc = await browser.evaluate(`({ sections: document.querySelectorAll("main section[id]").length, links: document.querySelectorAll("nav.toc a").length, mobile: document.querySelectorAll(".toc-mobile a").length })`);
   report("table of contents built from sections", toc.sections > 0 && toc.links === toc.sections && toc.mobile === toc.sections, `sections ${toc.sections}, links ${toc.links}, mobile ${toc.mobile}`);
 
+  // WCAG 2.2 4.1.2: every theme button states whether it is chosen from the first load, not only after a click.
+  const pressed = await browser.evaluate(`[...document.querySelectorAll("[data-theme-set]")].map((b) => b.getAttribute("data-theme-set") + "=" + b.getAttribute("aria-pressed")).join(",")`);
+  report("every theme button carries aria-pressed from the first load", pressed === "light=false,dark=false,system=true", pressed);
+
   const theme = await browser.evaluate(`(() => {
     const out = {};
     document.querySelector('[data-theme-set="dark"]').click();
