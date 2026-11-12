@@ -1022,23 +1022,19 @@ const PAGE_STYLE = `<style id="page-style">
   .wrap { grid-template-columns: minmax(0, 1fr); }
   /* The board wants the width of the screen; a ticket reads best at the width of its text. */
   body.view-board .wrap { max-width: 1840px; height: 100vh; height: 100dvh; padding-bottom: 16px; grid-template-rows: minmax(0, 1fr); }
-  /* On the board the header is a plain bar, not a card: the title and the theme switch on the left, the filters
-     on the right of the same row, and the board under both. A ticket page keeps the header card. */
-  body.view-board .wrap > main { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 24px; row-gap: 16px; align-items: center; min-height: 0; }
-  body.view-board header.doc { display: flex; align-items: center; gap: 20px; padding: 0; border: 0; border-radius: 0; background: none; }
-  body.view-board #filters { margin-top: 0; min-width: 0; }
-  body.view-board .filters { justify-content: flex-end; }
-  body.view-board #board { grid-column: 1 / -1; align-self: stretch; margin-top: 0; }
+  /* On the board the header is a plain bar that holds only the title: filters, sort and theme are set from the command
+     menu (gemini-config-20, option A). The filter row stays in the page as the filter engine the menu drives, unseen,
+     and the theme switch stays for the theme script the menu clicks. A ticket page keeps the header card. */
+  body.view-board .wrap > main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: 16px; min-height: 0; }
+  body.view-board header.doc { display: flex; align-items: center; padding: 0; border: 0; border-radius: 0; background: none; }
+  body.view-board #filters { display: contents; }
+  main .filters, header.doc .theme-switch { display: none; }
+  body.view-board #board { align-self: stretch; margin-top: 0; }
   body.view-board #board, body.view-board #board > [data-slot] { min-height: 0; display: flex; flex-direction: column; }
   body.view-board #board > [data-slot] { flex: 1 1 auto; }
-  /* Narrower than the filters need: the title and the theme switch keep one row, the filters take the next. */
-  @media (max-width: 1000px) {
-    body.view-board .wrap > main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-    /* At 320 CSS px (WCAG 2.2 1.4.10) the title and the theme switch no longer fit side by side, so the switch wraps. */
-    body.view-board header.doc { justify-content: space-between; flex-wrap: wrap; row-gap: 12px; }
-    body.view-board .filters { justify-content: flex-start; }
-  }
-  body.view-ticket .wrap { max-width: 940px; padding-bottom: 48px; }
+  /* Room under the content for the floating Commands button, so it never covers the end of a ticket. */
+  body.view-ticket .wrap { max-width: 940px; padding-bottom: 120px; }
+  html { scroll-padding-bottom: 96px; }
   nav.toc, .toc-mobile { display: none; }
   header.doc h1 { margin-bottom: 0; }
   header.doc .meta { margin: 12px 0 0; }
@@ -1083,9 +1079,10 @@ const PAGE_STYLE = `<style id="page-style">
   /* The board page itself does not scroll: the board takes what is left of the screen and scrolls in both
      directions inside its own box, with the column headings pinned to its top while the cards move under them. */
   /* The padding keeps a card scrolled into view by focus clear of the sticky column heading (WCAG 2.2 2.4.11/2.4.12). */
-  .board { overflow: auto; flex: 1 1 auto; min-height: 0; scroll-snap-type: x proximity; scroll-padding-top: 56px; }
+  .board { overflow: auto; flex: 1 1 auto; min-height: 0; scroll-snap-type: x proximity; scroll-padding-top: 56px; scroll-padding-bottom: 96px; }
   /* The lanes are as tall as the longest column, so a short column's heading stays pinned as long as a long one's. */
-  .lanes { display: flex; gap: 16px; align-items: stretch; width: max-content; min-height: 100%; padding-bottom: 12px; }
+  /* The bottom padding lets the last card of any column scroll clear of the floating Commands button. */
+  .lanes { display: flex; gap: 16px; align-items: stretch; width: max-content; min-height: 100%; padding-bottom: 96px; }
   .lanes > div { flex: 0 0 min(300px, 82vw); scroll-snap-align: start; }
   .board h3 { position: sticky; top: 0; z-index: 2; background: var(--canvas); margin: 0; padding: 4px 0 14px; display: flex; align-items: center; gap: 8px; }
   .board .stack { margin: 0; }
@@ -1109,9 +1106,17 @@ const PAGE_STYLE = `<style id="page-style">
   dialog.palette .column-empty { margin: 10px 12px; }
   .palette-key { font: 600 13px var(--mono); }
   .palette-help { margin: 10px 4px 2px; color: var(--muted); font-size: 13px; }
-  .palette-help kbd, [data-palette-open] kbd { font: 600 12px var(--mono); border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 5px; }
-  [data-palette-open] { white-space: nowrap; }
-  @media (max-width: 1000px) { [data-palette-open] kbd { display: none; } }
+  .palette-help kbd { font: 600 12px var(--mono); border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 5px; }
+  .palette-heading { margin: 12px 12px 0; font: 700 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .palette-current { margin-left: 10px; font: 600 11px var(--mono); text-transform: uppercase; }
+  /* The one way into the command menu on every page; its colours are the pressed-chip colours. */
+  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 6; display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 700 15px var(--body); box-shadow: 0 10px 28px rgb(0 0 0 / .28); cursor: pointer; }
+  .fab:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  /* The shared kbd style gives a white background; on the button the hint takes the button's own colours instead. */
+  .fab kbd { font: 600 12px var(--mono); background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+  .fab-count { background: var(--on-accent); color: var(--accent); border-radius: 999px; padding: 2px 9px; font: 700 12px var(--mono); }
+  @media (max-width: 1000px) { .fab kbd { display: none; } }
+  @media print { .fab { display: none; } }
   /* The dialog keeps one rhythm: 12px between buttons, 20px between its four blocks. */
   .range-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 20px; }
   .range-row h3 { margin: 0; }
@@ -1199,12 +1204,6 @@ window.__initBoard = function () {
     if (move[1]) target = cols[at].concat(shownButtons(columns[at]))[row + move[1]] || null;
     else for (var n = at + move[0]; n >= 0 && n < cols.length; n += move[0]) { if (cols[n].length) { target = cols[n][Math.min(row, cols[n].length - 1)]; break; } }
     if (target) target.focus();
-  });
-  // ArrowDown in the title search goes to the first card shown; left and right keep moving the text cursor.
-  searchBox.addEventListener("keydown", function (event) {
-    if (event.key !== "ArrowDown" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    var cols = shownCards();
-    for (var c = 0; c < cols.length; c++) { if (cols[c].length) { event.preventDefault(); cols[c][0].focus(); return; } }
   });
   var SORTS = {
     updated: function (card) { return Number(card.getAttribute("data-ut")); },
@@ -1339,6 +1338,7 @@ window.__initBoard = function () {
     }
     lastFilter = filterNow;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* see above */ }
+    document.dispatchEvent(new CustomEvent("board:filters"));
   }
 
   function monthHtml(first) {
@@ -1412,6 +1412,26 @@ window.__initBoard = function () {
   dialog.querySelector("[data-range-clear]").addEventListener("click", function () { draft = { from: "", to: "" }; draw(false); });
   dialog.querySelector("[data-range-cancel]").addEventListener("click", function () { dialog.close(); });
   dialog.querySelector("[data-range-apply]").addEventListener("click", function () { state.from = draft.from; state.to = draft.to; state.field = draftField; dialog.close(); apply(); });
+  // The command menu drives these filters (gemini-config-20, option A): the filter row above is no longer shown.
+  var optionsOf = function (selector) { return all(selector + ' [role="option"]').map(function (b) { return [b.getAttribute("data-value"), b.textContent]; }); };
+  var labelOf = function (list, value) { for (var i = 0; i < list.length; i++) if (list[i][0] === value) return list[i][1]; return value; };
+  window.__boardFilters = {
+    read: function () {
+      return { project: state.project, projectLabel: labelOf(optionsOf("[data-project-picker]"), state.project), title: state.title, from: state.from,
+        dateLabel: openButton.textContent, sort: state.sort, sortLabel: labelOf(optionsOf("[data-sort-picker]"), state.sort), dir: state.dir };
+    },
+    projects: function () { return optionsOf("[data-project-picker]"); },
+    sorts: function () { return optionsOf("[data-sort-picker]"); },
+    setProject: function (value) { state.project = value; apply(); },
+    setTitle: function (value) { state.title = value; apply(); },
+    setSort: function (value) { state.sort = value; apply(); },
+    setDir: function (value) { state.dir = value; apply(); },
+    clearDates: function () { state.from = ""; state.to = ""; apply(); },
+    openDates: function () { openButton.click(); },
+    active: function () { return (state.project ? 1 : 0) + (state.from ? 1 : 0) + (state.title.trim() ? 1 : 0); }
+  };
+  // The date dialog is opened from the menu now; when it closes, the focus goes to the Commands button.
+  dialog.addEventListener("close", function () { var fab = document.querySelector(".fab"); if (fab) setTimeout(function () { fab.focus(); }, 0); });
   apply();
 };
 </script>`;
@@ -1507,7 +1527,6 @@ function boardFragments(tickets, projects) {
           </div>
         </div>
         <button class="chip" type="button" data-sort-dir aria-label="Descending; switch to ascending">&darr;</button>
-        <button class="chip" type="button" data-palette-open aria-keyshortcuts="Control+/">Commands <kbd>Ctrl /</kbd></button>
       </div>
       <p class="sr-only" role="status" data-board-status></p>
 ${RANGE_DIALOG}`,
@@ -1723,11 +1742,15 @@ const WATCH_SCRIPT = `<script id="watch-script">
 
 // The command menu (gemini-config-19): a dialog opened with Ctrl+/ or the Commands button, on the board and on a ticket.
 const PALETTE_DIALOG = `      <dialog class="palette" data-palette aria-label="Command menu">
-        <input type="text" data-palette-input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Type a command or a ticket" placeholder="Type a command or a ticket" autocomplete="off" spellcheck="false">
+        <input type="text" data-palette-input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search titles or type a command" placeholder="Search titles or type a command" autocomplete="off" spellcheck="false">
+        <p class="palette-heading" data-palette-heading hidden></p>
         <ul id="palette-list" role="listbox" aria-label="Commands and tickets" data-palette-list></ul>
         <p class="column-empty" data-palette-empty hidden>No command or ticket matches.</p>
         <p class="palette-help"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> choose &middot; <kbd>Enter</kbd> run &middot; <kbd>Esc</kbd> close</p>
       </dialog>`;
+
+// The floating Commands button (gemini-config-20, option A): the one way into the menu on the board and on a ticket.
+const PALETTE_BUTTON = `      <button class="fab" type="button" data-palette-open aria-keyshortcuts="Control+/"><span>Commands</span> <kbd>Ctrl /</kbd><span class="fab-count" data-filter-count hidden></span></button>`;
 
 const PALETTE_SCRIPT = `<script id="palette-script">
 (function () {
@@ -1736,23 +1759,38 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   var input = dialog.querySelector("[data-palette-input]");
   var list = dialog.querySelector("[data-palette-list]");
   var empty = dialog.querySelector("[data-palette-empty]");
+  var heading = dialog.querySelector("[data-palette-heading]");
+  var count = document.querySelector("[data-filter-count]");
+  var HINT = "Search titles or type a command";
   var options = [];
   var active = 0;
+  var sub = null;
   var plain = function (html) { var box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
   var onTicket = function () { var key = decodeURIComponent(location.hash.slice(1)); return key !== "" && key !== "board"; };
-  var press = function (selector) { return function () { var el = document.querySelector(selector); if (el) el.click(); }; };
-  function commands() {
+  // The board filters exist once the board has been drawn; on a ticket page the menu offers the way back and the theme.
+  var filters = function () { return !onTicket() && window.__boardFilters ? window.__boardFilters : null; };
+  var THEMES = [["light", "Light"], ["dark", "Dark"], ["system", "System"]];
+  var themeNow = function () { var theme = document.documentElement.getAttribute("data-theme"); return theme === "light" ? "Light" : theme === "dark" ? "Dark" : "System"; };
+  function choices(title, items, current, pick) {
+    return { title: title, options: items.map(function (item) { return { label: item[1], current: item[0] === current, run: function () { pick(item[0]); } }; }) };
+  }
+  // Every setting shows its current value, so what is active can be read in the menu itself (owner, 2026-11-12).
+  function settings() {
     var out = [];
+    var f = filters();
     if (onTicket()) out.push({ label: "Back to the board", words: "kembali papan balik", run: function () { location.hash = "#board"; } });
-    else out.push(
-      { label: "Search by title", words: "cari judul pencarian", run: function () { var box = document.querySelector("[data-title-search]"); if (box) box.focus(); } },
-      { label: "Choose a project", words: "pilih proyek", run: press("[data-project-open]") },
-      { label: "Date range", words: "rentang tanggal waktu", run: press("[data-range-open]") },
-      { label: "Sort by", words: "urutkan urutan", run: press("[data-sort-open]") },
-      { label: "Reverse the sort order", words: "balik arah urutkan urutan terbalik", run: press("[data-sort-dir]") });
-    [["light", "Light", "tema terang"], ["dark", "Dark", "tema gelap"], ["system", "System", "tema sistem otomatis"]].forEach(function (theme) {
-      out.push({ label: "Theme: " + theme[1], words: theme[2], run: press('[data-theme-set="' + theme[0] + '"]') });
-    });
+    if (f) {
+      var s = f.read();
+      out.push({ label: "Project: " + s.projectLabel, words: "pilih proyek", open: function () { return choices("Project", f.projects(), s.project, f.setProject); } });
+      out.push({ label: "Date: " + s.dateLabel, words: "rentang tanggal waktu", run: f.openDates });
+      if (s.from) out.push({ label: "Clear the date range", words: "hapus tanggal", run: f.clearDates });
+      if (s.title.trim()) out.push({ label: 'Clear the title filter "' + s.title.trim() + '"', words: "hapus judul cari", run: function () { f.setTitle(""); } });
+      out.push({ label: "Sort: " + s.sortLabel, words: "urutkan urutan", open: function () { return choices("Sort by", f.sorts(), s.sort, f.setSort); } });
+      out.push({ label: "Order: " + (s.dir === "asc" ? "ascending" : "descending"), words: "balik arah urutkan urutan terbalik", run: function () { f.setDir(s.dir === "asc" ? "desc" : "asc"); } });
+    }
+    out.push({ label: "Theme: " + themeNow(), words: "tema terang gelap sistem", open: function () {
+      return choices("Theme", THEMES, themeNow().toLowerCase(), function (value) { var button = document.querySelector('[data-theme-set="' + value + '"]'); if (button) button.click(); });
+    } });
     return out;
   }
   function tickets() {
@@ -1770,17 +1808,30 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     input.setAttribute("aria-activedescendant", current ? current.id : "");
     if (current) current.scrollIntoView({ block: "nearest" });
   }
-  // Every word typed must appear in the command or in the ticket key and title. Tickets join the list only once something is typed.
+  // Every word typed must appear in the label or its Indonesian keywords. On the board the typed text is also offered as a
+  // title filter, after the settings that match it; tickets join the list once something is typed.
   function render() {
-    var words = input.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+    var text = input.value.trim();
+    var words = text.toLowerCase().split(/\\s+/).filter(Boolean);
     var match = function (option) { var label = (option.label + " " + (option.words || "")).toLowerCase(); return words.every(function (word) { return label.indexOf(word) !== -1; }); };
-    options = commands().filter(match);
-    if (words.length) options = options.concat(tickets().filter(match).slice(0, 8));
+    var f = filters();
+    if (sub) options = sub.options.filter(match);
+    else {
+      options = settings().filter(match);
+      if (f && text) options.push({ label: 'Show titles containing "' + text + '"', run: function () { f.setTitle(text); } });
+      if (words.length) options = options.concat(tickets().filter(match).slice(0, 8));
+    }
+    heading.hidden = !sub;
+    heading.textContent = sub ? sub.title : "";
+    input.setAttribute("placeholder", sub ? "Filter this list" : HINT);
+    input.setAttribute("aria-label", sub ? sub.title : HINT);
     list.replaceChildren();
     options.forEach(function (option, index) {
       var item = document.createElement("li");
       item.id = "palette-option-" + index;
       item.setAttribute("role", "option");
+      var label = document.createElement("span");
+      label.setAttribute("data-label", "");
       if (option.key) {
         var key = document.createElement("span");
         key.className = "palette-key";
@@ -1788,8 +1839,16 @@ const PALETTE_SCRIPT = `<script id="palette-script">
         var title = document.createElement("span");
         title.lang = "id";
         title.textContent = option.title;
-        item.append(key, " · ", title);
-      } else item.textContent = option.label;
+        label.append(key, " · ", title);
+      } else label.textContent = option.label;
+      item.appendChild(label);
+      if (option.current) {
+        var mark = document.createElement("span");
+        mark.className = "palette-current";
+        mark.setAttribute("data-current", "");
+        mark.textContent = "current";
+        item.appendChild(mark);
+      }
       // Keep the focus in the input while the pointer picks an option.
       item.addEventListener("mousedown", function (event) { event.preventDefault(); });
       item.addEventListener("click", function () { choose(index); run(); });
@@ -1798,10 +1857,19 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     empty.hidden = options.length > 0;
     choose(0);
   }
-  // The dialog closes first, which hands the focus back to where it was; the command then acts from there.
-  function run() { var option = options[active]; if (!option) return; dialog.close(); option.run(); }
+  // A setting with a list opens it inside the menu; anything else closes the menu first, which hands the focus back,
+  // and then acts from there.
+  function run() {
+    var option = options[active];
+    if (!option) return;
+    if (option.open) { sub = option.open(); input.value = ""; render(); input.focus(); return; }
+    dialog.close();
+    option.run();
+  }
+  function back() { sub = null; input.value = ""; render(); }
   function open() {
     if (dialog.open || document.querySelector("dialog[open]")) return;
+    sub = null;
     input.value = "";
     render();
     dialog.showModal();
@@ -1812,12 +1880,26 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     if (event.key === "ArrowDown") { event.preventDefault(); choose(active + 1); }
     else if (event.key === "ArrowUp") { event.preventDefault(); choose(active - 1); }
     else if (event.key === "Enter") { event.preventDefault(); run(); }
+    // Inside a list, Escape (or Backspace on an empty input) steps back to the settings instead of closing the menu.
+    else if (sub && (event.key === "Escape" || (event.key === "Backspace" && input.value === ""))) { event.preventDefault(); back(); }
   });
+  dialog.addEventListener("close", function () { sub = null; });
   dialog.addEventListener("click", function (event) {
     var box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
   document.addEventListener("click", function (event) { if (event.target.closest && event.target.closest("[data-palette-open]")) open(); });
+  // The floating button counts the active filters, so a board that shows fewer cards says why without opening the menu.
+  function badge() {
+    var f = filters();
+    var n = f ? f.active() : 0;
+    if (!count) return;
+    count.hidden = n === 0;
+    count.textContent = n ? n + " active" : "";
+  }
+  document.addEventListener("board:filters", badge);
+  window.addEventListener("hashchange", badge);
+  badge();
   // Ctrl+/ (Cmd+/ on a Mac). Chrome keeps Ctrl+K for its address bar even when the page has focus (tried 2026-11-12).
   // No shortcut is a single printable key, so typing never triggers one (WCAG 2.2 2.1.4).
   document.addEventListener("keydown", function (event) {
@@ -1863,7 +1945,7 @@ function makeShell(template, build) {
   html = swap(html, /\s*<footer class="doc">[^]*?<\/footer>/, "");
   html = swap(html, "</head>", `${PAGE_STYLE}\n</head>`);
   html = swap(html, "<main>", '<main>\n    <p class="appbar" data-slot="appbar" hidden><a href="#board">&larr; Back to the board</a></p>');
-  html = swap(html, "</main>", `${PALETTE_DIALOG}\n  </main>`);
+  html = swap(html, "</main>", `${PALETTE_DIALOG}\n${PALETTE_BUTTON}\n  </main>`);
   html = swap(html, "<body>", '<body class="view-board">');
   return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n${PALETTE_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
 }

@@ -127,64 +127,28 @@ try {
   await sortBy("updated");
   await click("[data-sort-dir]");
 
-  // The filters sit in one row on a wide screen.
-  const row = await browser.evaluate(`(() => { const tops = ["[data-project-open]", "[data-title-search]", "[data-range-open]", "[data-sort-open]", "[data-sort-dir]"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return Math.round(r.top + r.height / 2); }); return Math.max(...tops) - Math.min(...tops); })()`);
-  report("project picker, title search, date range and sort share one row", row <= 4, row);
-  const gaps = await browser.evaluate(`(() => { const boxes = ["[data-project-open]", "[data-title-search]", "[data-range-open]", "[data-sort-open]", "[data-sort-dir]"].map((s) => document.querySelector(s).getBoundingClientRect()); return boxes.slice(1).map((b, i) => Math.round(b.left - boxes[i].right)); })()`);
-  report("the filter controls are evenly spaced", gaps.every((gap) => gap === gaps[0]) && gaps[0] >= 10, gaps);
-  // The title, the theme switch and the filters share one bar on a wide screen: title and theme left, filters right.
-  const wideBar = await browser.evaluate(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2) }; }; return { title: box("header.doc h1"), theme: box("header.doc .theme-switch"), filters: box(".filters"), main: box("main"), page: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
-  report("on a wide screen the title, the theme switch and the filters share one row", Math.abs(wideBar.title.mid - wideBar.theme.mid) <= 8 && Math.abs(wideBar.theme.mid - wideBar.filters.mid) <= 12, wideBar);
-  report("on a wide screen the theme switch follows the title and the filters end at the right edge", wideBar.title.right <= wideBar.theme.left && wideBar.theme.right <= wideBar.filters.left && wideBar.main.right - wideBar.filters.right <= 8, wideBar);
+  // The board header holds only the title: filters, sort and theme live in the command menu (gemini-config-20, option A).
+  // The old filter row stays in the page as the filter engine the menu drives, but nothing of it is on screen.
+  const fabBox = `(() => { const b = document.querySelector(".fab"); if (!b) return null; const r = b.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), w: Math.round(r.width), h: Math.round(r.height), pos: getComputedStyle(b).position, name: b.innerText.replace(/\\s+/g, " ").trim() }; })()`;
+  const headNow = () => browser.evaluate(`(() => { const shown = (el) => el.getClientRects().length > 0; return { controls: [...document.querySelectorAll("header.doc button, header.doc input, .filters button, .filters input")].filter(shown).length, title: document.querySelector("header.doc h1").textContent.trim() }; })()`);
+  report("the board header shows only the title; no filter, sort or theme control is on screen", (await headNow()).controls === 0 && (await headNow()).title === "Board", await headNow());
+  const wideFab = await browser.evaluate(fabBox);
+  report("a floating Commands button sits at the bottom right", Boolean(wideFab) && wideFab.pos === "fixed" && wideFab.right >= 8 && wideFab.right <= 32 && wideFab.bottom >= 8 && wideFab.bottom <= 32 && wideFab.h >= 44 && /^Commands Ctrl \/$/.test(wideFab.name), wideFab);
+  // The key hint inherits the button colour; the shared kbd style gives it a white background (seen 2026-11-12: white on white).
+  const kbdRatio = await contrast(`getComputedStyle(document.querySelector(".fab kbd")).color`, `(() => { const k = getComputedStyle(document.querySelector(".fab kbd")).backgroundColor; return /rgba\(0, 0, 0, 0\)|transparent/.test(k) ? getComputedStyle(document.querySelector(".fab")).backgroundColor : k; })()`);
+  report("the key hint on the Commands button reads at 4.5:1 or more", kbdRatio >= 4.5, kbdRatio);
   // WCAG 2.2 4.1.2: each theme button states whether it is chosen, from the first load.
   report("every theme button carries aria-pressed from the first load", (await browser.evaluate(`[...document.querySelectorAll("[data-theme-set]")].map((b) => b.getAttribute("aria-pressed")).join(",")`)) === "false,false,true");
-  // WCAG 2.2 4.1.3: a search announces how many tickets are shown, without moving focus.
-  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  // WCAG 2.2 4.1.3: a changed title filter announces how many tickets are shown (here driven through the filter engine).
   await typeInto("[data-title-search]", "Excel");
-  const announced = await browser.evaluate(`(() => { const s = document.querySelector("[data-board-status]"); return { role: s && s.getAttribute("role"), text: s && s.textContent.trim(), focusStayed: document.activeElement === document.querySelector("[data-title-search]"), hiddenVisually: s ? s.getBoundingClientRect().width <= 1 : false }; })()`);
-  report("a search announces the number of tickets shown through a status region, and focus stays in the search box", announced.role === "status" && announced.text === "2 tickets shown" && announced.focusStayed && announced.hiddenVisually, announced);
+  const announced = await browser.evaluate(`(() => { const s = document.querySelector("[data-board-status]"); return { role: s && s.getAttribute("role"), text: s && s.textContent.trim(), hiddenVisually: s ? s.getBoundingClientRect().width <= 1 : false }; })()`);
+  report("a title filter announces the number of tickets shown through a status region", announced.role === "status" && announced.text === "2 tickets shown" && announced.hiddenVisually, announced);
   await typeInto("[data-title-search]", "");
-  report("clearing the search announces the full count again", (await browser.evaluate(`((document.querySelector("[data-board-status]") || {}).textContent || "").trim()`)) === "3 tickets shown");
-  // WCAG 2.2 1.4.11: the border that marks the search box as an input is at least 3:1 against what is around it.
-  for (const scheme of ["light", "dark"]) {
-    await browser.colorScheme(scheme);
-    await sleep(100);
-    const border = await contrast(`getComputedStyle(document.querySelector("[data-title-search]")).borderTopColor`, `[document.body, document.documentElement].map((e) => getComputedStyle(e).backgroundColor).find((c) => !/rgba\(0, 0, 0, 0\)|transparent/.test(c))`);
-    report(`the search box border is at least 3:1 in the ${scheme} theme`, border >= 3, border);
-  }
-  await browser.colorScheme("light");
+  report("clearing the title filter announces the full count again", (await browser.evaluate(`((document.querySelector("[data-board-status]") || {}).textContent || "").trim()`)) === "3 tickets shown");
   report("the Filters and Board headings take no room", await browser.evaluate(`[...document.querySelectorAll("section.bare > h2")].every((h) => h.getBoundingClientRect().width <= 1)`));
 
-  // The project picker: opens, narrows as you type, picks with the keyboard, closes with Escape.
-  const listed = () => browser.evaluate(`[...document.querySelectorAll("[data-project-panel] [role=option]")].filter((b) => !b.parentNode.hidden).map((b) => b.textContent).join("|")`);
-  report("the project list starts closed", await browser.evaluate(`document.querySelector("[data-project-panel]").hidden`));
-  await click("[data-project-open]");
-  report("the picker opens with the search box focused", await browser.evaluate(`!document.querySelector("[data-project-panel]").hidden && document.activeElement.matches("[data-project-search]")`));
-  await typeInto("[data-project-search]", "BET");
-  report("typing narrows the project list", (await listed()) === "work / beta", await listed());
-  await typeInto("[data-project-search]", "zzz");
-  report("no match says so", (await listed()) === "" && !(await browser.evaluate(`document.querySelector("[data-project-none]").hidden`)));
-  await typeInto("[data-project-search]", "bet");
-  await key("Enter");
-  report("Enter picks the first match and closes the list", (await visible()) === "work-beta-1" && (await browser.evaluate(`document.querySelector("[data-project-panel]").hidden`)) && /work \/ beta/.test(await browser.evaluate(`document.querySelector("[data-project-open]").textContent`)), await visible());
-  await click("[data-project-open]");
-  await key("ArrowDown");
-  await key("ArrowDown");
-  report("arrow keys walk the options", (await browser.evaluate(`document.activeElement.getAttribute("data-board-filter")`)) === "work-alpha");
-  await key("Escape");
-  report("Escape closes without changing the choice", (await browser.evaluate(`document.querySelector("[data-project-panel]").hidden`)) && (await visible()) === "work-beta-1", await visible());
-  await click("[data-project-open]");
-  await browser.evaluate(`document.querySelector("h1").click()`);
-  report("a click outside closes the list", await browser.evaluate(`document.querySelector("[data-project-panel]").hidden`));
-  // The sort choice is the same kind of dropdown as the project one, not the browser's own select.
+  // Project and sort are chosen in the command menu (checked further down); the browser's own select is never used.
   report("there is no native select on the page", (await browser.evaluate(`document.querySelectorAll("select").length`)) === 0);
-  await click("[data-sort-open]");
-  const sortPanel = await browser.evaluate(`(() => { const p = document.querySelector("[data-sort-panel]"); const a = getComputedStyle(document.querySelector("[data-sort-open]"), "::after").content; const b = getComputedStyle(document.querySelector("[data-project-open]"), "::after").content; return { open: !p.hidden, options: [...p.querySelectorAll("[role=option]")].map((o) => o.textContent).join("|"), sameArrow: a === b && a !== "none", focused: document.activeElement.getAttribute("data-sort-option") }; })()`);
-  report("the sort dropdown opens on the current choice, with the same arrow as the project dropdown", sortPanel.open && sortPanel.options === "Updated|Created|Title|Ticket number" && sortPanel.sameArrow && sortPanel.focused === "updated", sortPanel);
-  await shot("sort-open-1280");
-  await key("Escape");
-  report("Escape closes the sort dropdown", await browser.evaluate(`document.querySelector("[data-sort-panel]").hidden`));
-  await shot("picker-closed-1280");
 
   await click('[data-board-filter="work-alpha"]');
   report("project filter keeps only that project", (await visible()) === "work-alpha-1,work-alpha-2", await visible());
@@ -267,14 +231,9 @@ try {
   await sleep(150);
   const layout = await browser.evaluate(`(() => { const board = document.querySelector(".board"); const cols = [...board.querySelectorAll("[data-column]")].map((c) => c.getBoundingClientRect()); return { sameRow: cols.length === 7 && cols.every((c) => Math.abs(c.top - cols[0].top) < 2), scrolls: board.scrollWidth > board.clientWidth + 50, pageWide: document.documentElement.scrollWidth <= innerWidth + 1, width: Math.round(cols[0].width) }; })()`);
   report("on a phone the columns sit side by side and the board scrolls sideways, the page does not", layout.sameRow && layout.scrolls && layout.pageWide, layout);
-  const phone = await browser.evaluate(`(() => { const bar = document.querySelector(".filters"); const tops = [...bar.children].map((c) => { const r = c.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }); return { oneRow: Math.max(...tops) - Math.min(...tops) <= 4, scrolls: bar.scrollWidth > bar.clientWidth + 50, pageStill: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
-  report("on a phone the filters stay in one row that scrolls sideways, the page does not", phone.oneRow && phone.scrolls && phone.pageStill, phone);
-  const phoneBar = await browser.evaluate(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2) }; }; return { title: box("header.doc h1"), theme: box("header.doc .theme-switch"), filters: box(".filters"), main: box("main"), page: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
-  report("on a phone the title and the theme switch share one row and the filters sit on the row below", Math.abs(phoneBar.title.mid - phoneBar.theme.mid) <= 8 && phoneBar.title.right <= phoneBar.theme.left && phoneBar.filters.top >= phoneBar.theme.bottom && phoneBar.theme.right <= 390 && phoneBar.page, phoneBar);
-  await click("[data-project-open]");
-  const panel = await browser.evaluate(`(() => { const el = document.querySelector("[data-project-panel]"); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { inside: r.left >= 0 && r.right <= innerWidth, uncovered: Boolean(top) && el.contains(top), tall: r.height > 100 }; })()`);
-  report("on a phone the project list opens inside the screen and is not clipped by the scrolling row", panel.inside && panel.uncovered && panel.tall, panel);
-  await key("Escape");
+  report("on a phone the board header also shows only the title", (await headNow()).controls === 0, await headNow());
+  const phoneFab = await browser.evaluate(fabBox);
+  report("on a phone the Commands button stays at the bottom right, inside the screen, without the key hint", Boolean(phoneFab) && phoneFab.right >= 8 && phoneFab.right <= 32 && phoneFab.bottom >= 8 && phoneFab.bottom <= 32 && phoneFab.h >= 44 && /^Commands( \d+ active)?$/.test(phoneFab.name), phoneFab);
   const phoneFill = await browser.evaluate(`(() => { const board = document.querySelector(".board").getBoundingClientRect(); return { pageFits: document.documentElement.scrollHeight <= innerHeight + 1, gapBelow: Math.round(innerHeight - board.bottom) }; })()`);
   report("on a phone the page does not scroll either, and the board reaches the bottom", phoneFill.pageFits && phoneFill.gapBelow >= 0 && phoneFill.gapBelow <= 24, phoneFill);
   await shot("board-390");
@@ -337,6 +296,23 @@ try {
   await arrowKey("ArrowUp", 38);
   await arrowKey("ArrowUp", 38);
   report("ArrowUp walks back from the buttons to the last card shown", (await focusNow()) === lastShown, await focusNow());
+  // The floating Commands button never hides content (owner, 2026-11-12). At 960 px the Ready column runs under the button.
+  await browser.viewport(960, 700);
+  await sleep(200);
+  const overlapsFab = `((el) => { const f = document.querySelector(".fab"); if (!f) return true; const r = f.getBoundingClientRect(), b = el.getBoundingClientRect(); return b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom; })`;
+  const columnUnderFab = await browser.evaluate(`(() => { const f = document.querySelector(".fab"); if (!f) return false; const r = f.getBoundingClientRect(); const col = [...document.querySelectorAll("[data-column]")].find((c) => c.querySelector("a.ticket:not([hidden])")).getBoundingClientRect(); return col.right > r.left && col.left < r.right; })()`);
+  const underFab = await browser.evaluate(`(() => { const board = document.querySelector(".board"); board.scrollTop = board.scrollHeight; return [...board.querySelectorAll("a.ticket:not([hidden]), [data-more]:not([hidden]), [data-less]:not([hidden])")].filter(${overlapsFab}).map((el) => el.getAttribute("data-key") || el.textContent.trim()); })()`);
+  report("scrolled to the end, nothing on the board sits under the Commands button", columnUnderFab && underFab.length === 0, { columnUnderFab, underFab });
+  await browser.evaluate(`(() => { const board = document.querySelector(".board"); board.scrollTop = 0; document.querySelector("a.ticket:not([hidden])").focus(); })()`);
+  const coveredByFab = [];
+  for (let i = 0; i < 24; i++) {
+    await realTab();
+    const hit = await browser.evaluate(`(() => { const el = document.activeElement; if (!el.closest || !el.closest(".board")) return null; return (${overlapsFab})(el) ? (el.getAttribute("data-key") || el.textContent.trim()) : null; })()`);
+    if (hit) coveredByFab.push(hit);
+  }
+  report("a card or button reached with Tab is never under the Commands button", columnUnderFab && coveredByFab.length === 0, { columnUnderFab, coveredByFab });
+  await browser.viewport(1280, 900);
+  await sleep(200);
   await shot("crowded-scrolled-1280");
   await browser.evaluate(`document.querySelector(".board").scrollTop = 0`);
   await click("[data-less]:not([hidden])");
@@ -344,8 +320,17 @@ try {
   await browser.colorScheme("dark");
   await openTicket(site, "work-alpha-2");
   report("ticket page shows created and updated dates", /Created\s*5 Nov 2026/.test(await browser.evaluate(`document.querySelector("header.doc").textContent`)) && /Updated\s*20 Nov 2026/.test(await browser.evaluate(`document.querySelector("header.doc").textContent`)));
+  report("a ticket page shows no theme switch; the theme is set from the command menu", await browser.evaluate(`[...document.querySelectorAll("[data-theme-set]")].every((b) => b.getClientRects().length === 0)`));
   await click('[data-theme-set="light"]');
-  report("the theme switch works from inside the header", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "light");
+  report("the hidden theme buttons still set the theme for the menu", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "light");
+  // On a page that scrolls, the end of the ticket stays clear of the floating button (owner, 2026-11-12).
+  await browser.viewport(1280, 500);
+  await sleep(200);
+  const ticketEnd = await browser.evaluate(`(() => { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); const f = document.querySelector(".fab"); const last = [...document.querySelectorAll("#ticket section")].pop(); if (!f || !last) return null; return { lastBottom: Math.round(last.getBoundingClientRect().bottom), fabTop: Math.round(f.getBoundingClientRect().top), scrolls: document.documentElement.scrollHeight > innerHeight }; })()`);
+  report("scrolled to the end of a ticket, its last section ends above the Commands button", Boolean(ticketEnd) && ticketEnd.scrolls && ticketEnd.lastBottom <= ticketEnd.fabTop, ticketEnd);
+  await browser.evaluate(`window.scrollTo(0, 0)`);
+  await browser.viewport(1280, 900);
+  await sleep(200);
   const ticketHead = await browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector("header.doc")); return { border: s.borderTopWidth, display: s.display, padding: s.paddingTop }; })()`);
   report("a ticket page keeps its header card", ticketHead.border !== "0px" && ticketHead.display === "grid" && ticketHead.padding !== "0px", ticketHead);
   await openBoard(path.join(site, "index.html"));
@@ -366,8 +351,8 @@ try {
   report("a hand-typed address with a quote does not break going back to the board", (await drawn(`document.body.classList.contains("view-board")`)) && browser.pageErrors.length === errorsBefore, browser.pageErrors.slice(errorsBefore));
   await shot("ticket-1280");
 
-  // The command menu (gemini-config-19). Ctrl+/ opens it: Chrome keeps Ctrl+K for its address bar even when the page has focus.
-  // No shortcut is a single printable key, so WCAG 2.2 2.1.4 does not apply. Keys are real key presses, not synthetic events.
+  // The command menu (gemini-config-19, extended by option A in gemini-config-20). Ctrl+/ opens it: Chrome keeps Ctrl+K for its
+  // address bar even when the page has focus. No shortcut is a single printable key (WCAG 2.2 2.1.4). Keys are real key presses.
   const press = async (key, code, vk, modifiers = 0, text) => {
     await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) });
     await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers });
@@ -375,69 +360,148 @@ try {
   };
   const ctrlSlash = () => press("/", "Slash", 191, 2);
   const escape = () => press("Escape", "Escape", 27);
+  const enter = () => press("Enter", "Enter", 13, 0, "\r");
+  const down = () => press("ArrowDown", "ArrowDown", 40);
   const menuOpen = () => browser.evaluate(`Boolean(document.querySelector("dialog[data-palette]") && document.querySelector("dialog[data-palette]").open)`);
-  const menuLabels = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => o.textContent.trim())`);
+  const menuLabels = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => (o.querySelector("[data-label]") || o).textContent.trim())`);
+  const menuHeading = () => browser.evaluate(`(() => { const h = document.querySelector("[data-palette-heading]"); return h && !h.hidden ? h.textContent.trim() : ""; })()`);
+  const fabName = () => browser.evaluate(`(() => { const b = document.querySelector(".fab"); return b ? b.innerText.replace(/\\s+/g, " ").trim() : ""; })()`);
+  const SHOW_ALL = ["Project: All projects", "Date: Any date", "Sort: Updated", "Order: descending", "Theme: System"];
   await browser.viewport(1280, 900);
+  await browser.evaluate(`localStorage.removeItem("board-filters")`);
   await openBoard(path.join(site, "index.html"));
+  await click('[data-theme-set="system"]');
   await browser.evaluate(`document.activeElement && document.activeElement.blur(); true`);
   await ctrlSlash();
   report("Ctrl+/ opens the command menu with its input focused", (await menuOpen()) && (await browser.evaluate(`document.activeElement === document.querySelector("[data-palette-input]")`)));
   await escape();
   report("Escape closes the command menu", !(await menuOpen()));
-  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  await browser.evaluate(`document.querySelector("a.ticket:not([hidden])").focus()`);
+  const cardBefore = await browser.evaluate(`document.activeElement.getAttribute("data-key")`);
   await ctrlSlash();
-  report("Ctrl+/ also opens it while the cursor is in the search box", await menuOpen());
+  report("Ctrl+/ also opens it while a card has the focus", await menuOpen());
   await escape();
-  report("closing the menu puts focus back where it was", await browser.evaluate(`document.activeElement === document.querySelector("[data-title-search]")`));
+  report("closing the menu puts focus back where it was", (await browser.evaluate(`document.activeElement.getAttribute("data-key")`)) === cardBefore);
   await browser.evaluate(`document.activeElement.blur(); true`);
   await press("/", "Slash", 191, 0, "/");
   report("a plain / opens nothing", !(await menuOpen()));
   report("Ctrl+P is left to the browser", await browser.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true }))`));
 
+  // What is active is shown inside the menu (owner, 2026-11-12): each setting with its current value.
   await ctrlSlash();
-  report("an empty menu lists the board commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Search by title", "Choose a project", "Date range", "Sort by", "Reverse the sort order", "Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
+  report("an empty menu lists every board setting with its current value", JSON.stringify(await menuLabels()) === JSON.stringify(SHOW_ALL), await menuLabels());
   const chosen = await browser.evaluate(`(() => { const o = document.querySelector("[data-palette-list] [aria-selected=true]"); if (!o) return null; const s = getComputedStyle(o); return { fg: s.color, bg: s.backgroundColor }; })()`);
   const chosenRatio = chosen ? await contrast(JSON.stringify(chosen.fg), JSON.stringify(chosen.bg)) : 0;
   report("the chosen option reads at 4.5:1 or more", chosenRatio >= 4.5, chosenRatio);
+  // WCAG 2.2 1.4.11: the border that marks the menu input as an input is at least 3:1 against the menu around it.
+  for (const scheme of ["light", "dark"]) {
+    await browser.colorScheme(scheme);
+    await sleep(100);
+    const border = await contrast(`getComputedStyle(document.querySelector("[data-palette-input]")).borderTopColor`, `getComputedStyle(document.querySelector("dialog[data-palette]")).backgroundColor`);
+    report(`the menu input border is at least 3:1 in the ${scheme} theme`, border >= 3, border);
+  }
+  await browser.colorScheme("light");
+
+  // Project: a list inside the menu, the current one marked; Escape steps back before it closes.
+  await enter();
+  report("Enter on the project setting opens the project list inside the menu, current one marked", (await menuHeading()) === "Project" && JSON.stringify(await menuLabels()) === JSON.stringify(["All projects", "work / alpha", "work / beta"]) && (await browser.evaluate(`document.querySelector("[data-palette-list] [role=option] [data-current]") !== null`)), { heading: await menuHeading(), labels: await menuLabels() });
+  await escape();
+  report("Escape in a list goes back to the settings and keeps the menu open", (await menuOpen()) && (await menuHeading()) === "" && JSON.stringify(await menuLabels()) === JSON.stringify(SHOW_ALL), await menuLabels());
+  await enter();
+  await down();
+  await down();
+  await enter();
+  report("choosing a project filters the board and closes the menu", !(await menuOpen()) && (await visible()) === "work-beta-1", await visible());
+  report("the Commands button counts one active filter", (await fabName()) === "Commands Ctrl / 1 active", await fabName());
+  await ctrlSlash();
+  report("the menu shows the chosen project", ((await menuLabels())[0] || "") === "Project: work / beta", await menuLabels());
+
+  // Title: whatever is typed can become a title filter, offered after the settings that match it.
+  await typeInto("[data-palette-input]", "Excel");
+  report("typing offers the text as a title filter", ((await menuLabels())[0] || "") === 'Show titles containing "Excel"', await menuLabels());
+  await enter();
+  report("Enter applies the title filter", !(await menuOpen()) && (await visible()) === "work-beta-1" && (await fabName()) === "Commands Ctrl / 2 active", { visible: await visible(), fab: await fabName() });
+  await ctrlSlash();
+  report("an active title filter is listed with a way to clear it", (await menuLabels()).includes('Clear the title filter "Excel"'), await menuLabels());
+  await typeInto("[data-palette-input]", "clear the title");
+  await enter();
+  report("clearing it drops the count back to one", (await fabName()) === "Commands Ctrl / 1 active", await fabName());
+  await browser.evaluate(`window.__boardFilters?.setProject("")`);
+  report("with no filter the Commands button shows no count", (await fabName()) === "Commands Ctrl /", await fabName());
+
+  // Sort and order.
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "sort");
+  report("typing sort finds the sort setting", ((await menuLabels())[0] || "") === "Sort: Updated", await menuLabels());
+  await enter();
+  report("the sort list holds the four fields", (await menuHeading()) === "Sort by" && JSON.stringify(await menuLabels()) === JSON.stringify(["Updated", "Created", "Title", "Ticket number"]), await menuLabels());
+  await down();
+  await down();
+  await enter();
+  report("choosing Title sorts the board by title, still descending", (await ready()) === "1,3", await ready());
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "order");
+  await enter();
+  report("the order setting flips the direction", (await ready()) === "3,1", await ready());
+  await browser.evaluate(`window.__boardFilters?.setSort("updated"); window.__boardFilters?.setDir("desc"); true`);
+
+  // Date: the range dialog opens from the menu, and closing it hands the focus to the Commands button.
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "date");
+  await enter();
+  report("the date setting opens the date range dialog in place of the menu", !(await menuOpen()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
+  await click("[data-range-cancel]");
+  await sleep(100);
+  report("closing the date dialog puts focus on the Commands button", await browser.evaluate(`document.activeElement === document.querySelector(".fab")`), await browser.evaluate(`document.activeElement.tagName + "." + document.activeElement.className`));
+
+  // Theme.
+  await ctrlSlash();
   await typeInto("[data-palette-input]", "theme");
-  report("typing narrows the list", JSON.stringify(await menuLabels()) === JSON.stringify(["Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
-  await press("ArrowDown", "ArrowDown", 40);
-  await press("Enter", "Enter", 13, 0, "\r");
-  report("arrow and Enter run the chosen command and close the menu", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "dark" && !(await menuOpen()));
+  report("typing theme finds the theme setting", ((await menuLabels())[0] || "") === "Theme: System", await menuLabels());
+  await enter();
+  report("the theme list holds three themes", (await menuHeading()) === "Theme" && JSON.stringify(await menuLabels()) === JSON.stringify(["Light", "Dark", "System"]), await menuLabels());
+  await down();
+  await enter();
+  report("choosing Dark sets the dark theme and closes the menu", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "dark" && !(await menuOpen()));
   await click('[data-theme-set="system"]');
 
+  // Tickets by key or title.
   await ctrlSlash();
   await typeInto("[data-palette-input]", "beta-1");
-  report("typing a ticket key lists the ticket, with its title marked Indonesian", /^work-beta-1 · Excel import for employees$/.test((await menuLabels())[0] || "") && (await browser.evaluate(`Boolean(document.querySelector("[data-palette-list] [role=option] [lang=id]"))`)), await menuLabels());
-  await press("Enter", "Enter", 13, 0, "\r");
+  const ticketLabels = await menuLabels();
+  report("typing a ticket key lists the ticket, with its title marked Indonesian", ticketLabels.includes("work-beta-1 · Excel import for employees") && (await browser.evaluate(`Boolean(document.querySelector("[data-palette-list] [role=option] [lang=id]"))`)), ticketLabels);
+  for (let i = 0; i < ticketLabels.indexOf("work-beta-1 · Excel import for employees"); i++) await down();
+  await enter();
   await drawn(`document.body.classList.contains("view-ticket")`);
   report("Enter on a ticket opens it", (await browser.evaluate(`location.hash`)) === "#work-beta-1");
 
   await ctrlSlash();
-  report("on a ticket page the menu offers the way back first", ((await menuLabels())[0] || "") === "Back to the board", await menuLabels());
+  report("on a ticket page the menu offers the way back and the theme", JSON.stringify(await menuLabels()) === JSON.stringify(["Back to the board", "Theme: System"]), await menuLabels());
   await escape();
   report("the first Escape only closes the menu", !(await menuOpen()) && (await browser.evaluate(`location.hash`)) === "#work-beta-1");
   await escape();
   await drawn(`document.body.classList.contains("view-board")`);
   report("Escape on a ticket page with nothing open goes back to the board", await browser.evaluate(`document.body.classList.contains("view-board")`));
 
-  report("the filter row has a Commands button that names Ctrl /", /Commands\s*Ctrl \//.test(await browser.evaluate(`(document.querySelector("[data-palette-open]") || {}).textContent || ""`)) && (await browser.evaluate(`(document.querySelector("[data-palette-open]") || {}).getAttribute?.("aria-keyshortcuts")`)) === "Control+/");
-  await click("[data-palette-open]");
-  report("the Commands button opens the menu too", await menuOpen());
+  report("the Commands button announces Ctrl+/", (await browser.evaluate(`(document.querySelector(".fab") || {}).getAttribute?.("aria-keyshortcuts")`)) === "Control+/");
+  await click(".fab");
+  report("the Commands button opens the menu", await menuOpen());
   await escape();
-  await click("[data-range-open]");
+  await browser.evaluate(`window.__boardFilters && window.__boardFilters.openDates(); true`);
   await ctrlSlash();
   report("Ctrl+/ does nothing while the date dialog is open", !(await menuOpen()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
   await click("[data-range-cancel]");
 
-  // Indonesian words find the English commands (gemini-config-20).
+  // Indonesian words find the English settings (gemini-config-20); on the board the typed text is also offered as a title filter.
   await ctrlSlash();
   await typeInto("[data-palette-input]", "tema");
-  report("typing tema finds the three theme commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
-  await typeInto("[data-palette-input]", "cari");
-  report("typing cari finds the title search", ((await menuLabels())[0] || "") === "Search by title", await menuLabels());
+  report("typing tema finds the theme setting first", ((await menuLabels())[0] || "") === "Theme: System", await menuLabels());
   await typeInto("[data-palette-input]", "urutkan");
-  report("typing urutkan finds both sort commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Sort by", "Reverse the sort order"]), await menuLabels());
+  report("typing urutkan finds sort and order", JSON.stringify((await menuLabels()).slice(0, 2)) === JSON.stringify(["Sort: Updated", "Order: descending"]), await menuLabels());
+  await typeInto("[data-palette-input]", "proyek");
+  report("typing proyek finds the project setting", ((await menuLabels())[0] || "") === "Project: All projects", await menuLabels());
+  await typeInto("[data-palette-input]", "tanggal");
+  report("typing tanggal finds the date setting", ((await menuLabels())[0] || "") === "Date: Any date", await menuLabels());
   await escape();
   await openTicket(site, "work-alpha-2");
   await ctrlSlash();
@@ -447,12 +511,12 @@ try {
 
   // Arrow keys move between cards (gemini-config-20). The board has Ready: work-alpha-1 and work-beta-1, In progress: work-alpha-2.
   const arrow = (name, vk) => press(name, name, vk);
-  const focusedKey = () => browser.evaluate(`document.activeElement.getAttribute("data-key") || document.activeElement.tagName + (document.activeElement.matches("[data-title-search]") ? ":search" : "")`);
+  const focusedKey = () => browser.evaluate(`document.activeElement.getAttribute("data-key") || document.activeElement.tagName`);
   await openBoard(path.join(site, "index.html"));
   const readyOrder = await browser.evaluate(`[...[...document.querySelectorAll("[data-column]")].find((c) => c.querySelector("h3").textContent.startsWith("Ready")).querySelectorAll("a.ticket:not([hidden])")].map((a) => a.getAttribute("data-key"))`);
-  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
-  await arrow("ArrowDown", 40);
-  report("ArrowDown in the search box moves to the first card shown", (await focusedKey()) === readyOrder[0], await focusedKey());
+  await browser.evaluate(`document.activeElement && document.activeElement.blur(); true`);
+  await realTab();
+  report("with the filter row gone, the first Tab lands on the first card", (await focusedKey()) === readyOrder[0], await focusedKey());
   await arrow("ArrowDown", 40);
   report("ArrowDown moves to the next card in the column", (await focusedKey()) === readyOrder[1], await focusedKey());
   const scrollBefore = await browser.evaluate(`document.querySelector(".board").scrollTop`);
@@ -466,13 +530,11 @@ try {
   report("ArrowLeft goes back to the column before, skipping empty ones", (await focusedKey()) === readyOrder[0], await focusedKey());
   await arrow("ArrowUp", 38);
   report("ArrowUp on the first card stays there", (await focusedKey()) === readyOrder[0], await focusedKey());
-  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
   await typeInto("[data-title-search]", "import");
-  await browser.evaluate(`(() => { const s = document.querySelector("[data-title-search]"); s.setSelectionRange(6, 6); })()`);
-  await arrow("ArrowLeft", 37);
-  report("ArrowLeft in the search box still moves the text cursor", (await focusedKey()) === "INPUT:search" && (await browser.evaluate(`document.querySelector("[data-title-search]").selectionStart`)) === 5, await focusedKey());
+  await browser.evaluate(`document.querySelector("a.ticket:not([hidden])").focus()`);
+  report("with a title filter, the first card shown is the only match", (await focusedKey()) === "work-beta-1", await focusedKey());
   await arrow("ArrowDown", 40);
-  report("a filtered-out card is skipped: ArrowDown lands on the only card shown", (await focusedKey()) === "work-beta-1", await focusedKey());
+  report("a filtered-out card is skipped: ArrowDown stays on the only card shown", (await focusedKey()) === "work-beta-1", await focusedKey());
   await arrow("ArrowUp", 38);
   report("and the cards hidden by the filter are not reached", (await focusedKey()) === "work-beta-1", await focusedKey());
   await typeInto("[data-title-search]", "");
