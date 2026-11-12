@@ -184,7 +184,12 @@ function flag(args, name) {
 function readJson(file) {
   if (!file) throw new UsageError("--file <path.json> is required");
   if (!fs.existsSync(file)) throw new UsageError(`file not found: ${file}`);
-  try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, "")); } catch (error) { throw new UsageError(`${file} is not valid JSON: ${error.message}`); }
+  const text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
+  try { return JSON.parse(text); } catch (error) {
+    // A Windows path such as C:\Projects breaks JSON because \P is not an escape; say so instead of leaving a bare parser message.
+    const hint = /[A-Za-z]:\\[^\\"]/.test(text) ? " (a Windows path needs forward slashes, C:/Projects/..., or doubled backslashes inside JSON strings)" : "";
+    throw new UsageError(`${file} is not valid JSON: ${error.message}${hint}`);
+  }
 }
 
 /** Runs git in a folder. Never throws: a missing git or a failing command is `ok: false`. */
@@ -1452,8 +1457,16 @@ function ticketSections(t, followers) {
       : `<blockquote><p>"${esc(t.user_words)}"</p><footer>Your approval.</footer></blockquote>`;
   const links = [t.follows ? `Follows <a href="#${t.project}-${t.follows}">${t.project}-${t.follows}</a>.` : "",
     followers.length ? `Continued by ${followers.map((key) => `<a href="#${key}">${key}</a>`).join(", ")}.` : ""].filter(Boolean).join(" ");
-  // A link to a web address is clickable; a path inside a project is shown as text, because the page cannot know where that project lives.
-  const linkTarget = (target) => (/^https?:\/\//i.test(target) ? `<a href="${esc(target)}">${esc(target)}</a>` : `<code>${esc(target)}</code>`);
+  // A web address is clickable, and so is an absolute local path (as a file:/// link, which works when the board page itself
+  // is opened from disk). A relative path stays text, because the page cannot know where that project lives.
+  const fileUrl = (target) => {
+    const slashed = target.replace(/\\/g, "/");
+    const absolute = /^[A-Za-z]:\//.test(slashed) ? `/${slashed}` : slashed;
+    return `file://${encodeURI(absolute).replace(/#/g, "%23").replace(/\?/g, "%3F")}`;
+  };
+  const linkTarget = (target) => (/^https?:\/\//i.test(target)
+    ? `<a href="${esc(target)}">${esc(target)}</a>`
+    : /^([A-Za-z]:[\\/]|\/)/.test(target) ? `<a href="${esc(fileUrl(target))}">${esc(target)}</a>` : `<code>${esc(target)}</code>`);
   // Sections that have nothing to show are left out, so the numbering is given once the list is known.
   const parts = [
     ["summary", "Summary", `${links ? `      <p>${links}</p>\n` : ""}      <p>${esc(t.summary)}</p>
