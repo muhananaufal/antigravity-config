@@ -1173,8 +1173,10 @@ window.__initBoard = function () {
   // Arrow keys move between cards while a card has the focus (gemini-config-20): up and down in its column, left and right
   // to the nearest column that has cards, keeping the row or taking that column's last card. Hidden cards are skipped.
   // At an edge the focus stays and the board does not scroll. Tab still reaches every card, and arrows are not printable
-  // keys, so WCAG 2.2 2.1.4 does not apply.
+  // keys, so WCAG 2.2 2.1.4 does not apply. Up and down also reach the Show more and Show less buttons under a column
+  // (owner's revision, 2026-11-12); left and right always land on a card.
   var shownCards = function () { return columns.map(function (col) { return all("a.ticket", col).filter(function (card) { return !card.hidden; }); }); };
+  var shownButtons = function (col) { return all("[data-more], [data-less]", col).filter(function (button) { return !button.hidden; }); };
   // Not "MOVES": the date range calendar below declares a var by that name in this same function, and var hoisting lets
   // its later assignment replace this table (found 2026-11-12: ArrowDown on a card then moved nothing).
   var CARD_MOVES = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] };
@@ -1182,15 +1184,19 @@ window.__initBoard = function () {
   if (boardBox) boardBox.addEventListener("keydown", function (event) {
     var move = CARD_MOVES[event.key];
     if (!move || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    var card = event.target.closest && event.target.closest("a.ticket");
-    if (!card) return;
+    var item = event.target.closest && event.target.closest("a.ticket, [data-more], [data-less]");
+    if (!item) return;
     var cols = shownCards();
     var at = -1, row = -1;
-    for (var c = 0; c < cols.length && at < 0; c++) { var r = cols[c].indexOf(card); if (r >= 0) { at = c; row = r; } }
+    for (var c = 0; c < cols.length && at < 0; c++) {
+      var items = cols[c].concat(shownButtons(columns[c]));
+      var r = items.indexOf(item);
+      if (r >= 0) { at = c; row = r; }
+    }
     if (at < 0) return;
     event.preventDefault();
     var target = null;
-    if (move[1]) target = cols[at][row + move[1]] || null;
+    if (move[1]) target = cols[at].concat(shownButtons(columns[at]))[row + move[1]] || null;
     else for (var n = at + move[0]; n >= 0 && n < cols.length; n += move[0]) { if (cols[n].length) { target = cols[n][Math.min(row, cols[n].length - 1)]; break; } }
     if (target) target.focus();
   });
