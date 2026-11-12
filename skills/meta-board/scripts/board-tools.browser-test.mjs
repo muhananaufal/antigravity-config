@@ -316,14 +316,27 @@ try {
     if (m && m.pct < 100) tucked.push(m);
   }
   report("a card reached with Tab is never partly hidden under its column heading", tucked.length === 0, tucked);
-  // On a board that can scroll, ArrowDown on the last card shown must neither move focus nor scroll the board (gemini-config-20).
-  const lastShown = await browser.evaluate(`(() => { const cards = [...document.querySelectorAll("a.ticket:not([hidden])")]; const last = cards[cards.length - 1]; last.focus(); document.querySelector(".board").scrollTop = 0; last.focus(); return last.getAttribute("data-key"); })()`);
+  // On a board that can scroll (gemini-config-20). Here the column shows 20 of 23, so Show more and Show less are both under it:
+  // ArrowDown goes last card -> Show more -> Show less, stays on Show less without scrolling, and ArrowUp walks back.
+  const arrowKey = async (key, vk) => {
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: vk });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: vk });
+    await sleep(150);
+  };
+  const focusNow = () => browser.evaluate(`document.activeElement.getAttribute("data-key") || (document.activeElement.matches("[data-more]") ? "more" : document.activeElement.matches("[data-less]") ? "less" : document.activeElement.tagName)`);
+  const lastShown = await browser.evaluate(`(() => { const cards = [...document.querySelectorAll("a.ticket:not([hidden])")]; const last = cards[cards.length - 1]; document.querySelector(".board").scrollTop = 0; last.focus(); return last.getAttribute("data-key"); })()`);
+  const bothShown = await browser.evaluate(`Boolean(document.querySelector("[data-more]:not([hidden])")) && Boolean(document.querySelector("[data-less]:not([hidden])"))`);
+  await arrowKey("ArrowDown", 40);
+  report("ArrowDown on the last card shown goes to the Show more button under it", bothShown && (await focusNow()) === "more", { bothShown, focus: await focusNow() });
+  await arrowKey("ArrowDown", 40);
+  report("ArrowDown on Show more goes to Show less", (await focusNow()) === "less", await focusNow());
   const boardTop = await browser.evaluate(`document.querySelector(".board").scrollTop`);
-  await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
-  await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
-  await sleep(150);
-  const afterEnd = await browser.evaluate(`({ key: document.activeElement.getAttribute("data-key"), top: document.querySelector(".board").scrollTop, canScroll: document.querySelector(".board").scrollHeight > document.querySelector(".board").clientHeight + 40 })`);
-  report("on a board that scrolls, ArrowDown on the last card shown keeps focus and does not scroll", afterEnd.canScroll && afterEnd.key === lastShown && afterEnd.top === boardTop, { lastShown, boardTop, ...afterEnd });
+  await arrowKey("ArrowDown", 40);
+  const afterEnd = await browser.evaluate(`({ top: document.querySelector(".board").scrollTop, canScroll: document.querySelector(".board").scrollHeight > document.querySelector(".board").clientHeight + 40 })`);
+  report("on a board that scrolls, ArrowDown on the last button stays there and does not scroll", afterEnd.canScroll && (await focusNow()) === "less" && afterEnd.top === boardTop, { boardTop, ...afterEnd, focus: await focusNow() });
+  await arrowKey("ArrowUp", 38);
+  await arrowKey("ArrowUp", 38);
+  report("ArrowUp walks back from the buttons to the last card shown", (await focusNow()) === lastShown, await focusNow());
   await shot("crowded-scrolled-1280");
   await browser.evaluate(`document.querySelector(".board").scrollTop = 0`);
   await click("[data-less]:not([hidden])");
