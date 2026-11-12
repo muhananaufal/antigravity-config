@@ -78,6 +78,23 @@ try {
   const visible = () => browser.evaluate(`[...document.querySelectorAll("a.ticket")].filter((a) => !a.hidden).map((a) => a.querySelector("h4").textContent.split(" · ")[0]).sort().join(",")`);
   const click = (selector) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const key = (name) => browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }))`);
+  const typeInto = (selector, text) => browser.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  // WCAG checks: a contrast ratio from any CSS colour (through a 1x1 canvas), and a real Tab press that moves focus.
+  const contrast = (fg, bg) => browser.evaluate(`(() => { const cv = document.createElement("canvas"); cv.width = cv.height = 1; const cx = cv.getContext("2d", { willReadFrequently: true });
+    const L = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0); };
+    const x = L(${fg}), y = L(${bg}); return Math.round(100 * (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) / 100; })()`);
+  const realShiftTab = async () => {
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
+    await sleep(40);
+  };
+  const realTab = async () => {
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await sleep(40);
+  };
   const shot = async (name) => {
     if (!SHOTS) return;
     fs.mkdirSync(SHOTS, { recursive: true });
@@ -118,10 +135,26 @@ try {
   const wideBar = await browser.evaluate(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2) }; }; return { title: box("header.doc h1"), theme: box("header.doc .theme-switch"), filters: box(".filters"), main: box("main"), page: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
   report("on a wide screen the title, the theme switch and the filters share one row", Math.abs(wideBar.title.mid - wideBar.theme.mid) <= 8 && Math.abs(wideBar.theme.mid - wideBar.filters.mid) <= 12, wideBar);
   report("on a wide screen the theme switch follows the title and the filters end at the right edge", wideBar.title.right <= wideBar.theme.left && wideBar.theme.right <= wideBar.filters.left && wideBar.main.right - wideBar.filters.right <= 8, wideBar);
+  // WCAG 2.2 4.1.2: each theme button states whether it is chosen, from the first load.
+  report("every theme button carries aria-pressed from the first load", (await browser.evaluate(`[...document.querySelectorAll("[data-theme-set]")].map((b) => b.getAttribute("aria-pressed")).join(",")`)) === "false,false,true");
+  // WCAG 2.2 4.1.3: a search announces how many tickets are shown, without moving focus.
+  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  await typeInto("[data-title-search]", "Excel");
+  const announced = await browser.evaluate(`(() => { const s = document.querySelector("[data-board-status]"); return { role: s && s.getAttribute("role"), text: s && s.textContent.trim(), focusStayed: document.activeElement === document.querySelector("[data-title-search]"), hiddenVisually: s ? s.getBoundingClientRect().width <= 1 : false }; })()`);
+  report("a search announces the number of tickets shown through a status region, and focus stays in the search box", announced.role === "status" && announced.text === "2 tickets shown" && announced.focusStayed && announced.hiddenVisually, announced);
+  await typeInto("[data-title-search]", "");
+  report("clearing the search announces the full count again", (await browser.evaluate(`((document.querySelector("[data-board-status]") || {}).textContent || "").trim()`)) === "3 tickets shown");
+  // WCAG 2.2 1.4.11: the border that marks the search box as an input is at least 3:1 against what is around it.
+  for (const scheme of ["light", "dark"]) {
+    await browser.colorScheme(scheme);
+    await sleep(100);
+    const border = await contrast(`getComputedStyle(document.querySelector("[data-title-search]")).borderTopColor`, `[document.body, document.documentElement].map((e) => getComputedStyle(e).backgroundColor).find((c) => !/rgba\(0, 0, 0, 0\)|transparent/.test(c))`);
+    report(`the search box border is at least 3:1 in the ${scheme} theme`, border >= 3, border);
+  }
+  await browser.colorScheme("light");
   report("the Filters and Board headings take no room", await browser.evaluate(`[...document.querySelectorAll("section.bare > h2")].every((h) => h.getBoundingClientRect().width <= 1)`));
 
   // The project picker: opens, narrows as you type, picks with the keyboard, closes with Escape.
-  const typeInto = (selector, text) => browser.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   const listed = () => browser.evaluate(`[...document.querySelectorAll("[data-project-panel] [role=option]")].filter((b) => !b.parentNode.hidden).map((b) => b.textContent).join("|")`);
   report("the project list starts closed", await browser.evaluate(`document.querySelector("[data-project-panel]").hidden`));
   await click("[data-project-open]");
@@ -219,6 +252,13 @@ try {
   report("the chosen project survives a reload", (await visible()) === "work-beta-1", await visible());
   await click('[data-board-filter=""]');
 
+  // WCAG 2.2 1.4.10: at 320 CSS px (1280 at 400% zoom) the page does not scroll sideways; only the board does.
+  await browser.viewport(320, 700);
+  await openBoard(path.join(site, "index.html"));
+  const narrow = await browser.evaluate(`({ page: document.documentElement.scrollWidth, screen: innerWidth })`);
+  report("at 320 CSS px the page does not scroll sideways", narrow.page <= narrow.screen, narrow);
+  await browser.viewport(1280, 900);
+  await openBoard(path.join(site, "index.html"));
   // Phone width, with the longest labels the row can get: a project chosen and a date range applied.
   await browser.evaluate(`localStorage.setItem("board-filters", JSON.stringify({ project: "work-alpha", field: "created", from: "2026-11-01", to: "2026-11-30", title: "" }))`);
   await browser.viewport(390, 800);
@@ -267,6 +307,14 @@ try {
   await click("[data-more]:not([hidden])");
   const sticky = await browser.evaluate(`(() => { const board = document.querySelector(".board"); board.scrollTop = 700; const top = board.getBoundingClientRect().top; const heads = [...board.querySelectorAll("h3")].map((h) => Math.round(h.getBoundingClientRect().top - top)); const firstCard = board.querySelector("a.ticket:not([hidden])").getBoundingClientRect().top - top; return { scrolled: board.scrollTop > 300, heads, cardGone: firstCard < 0, opaque: getComputedStyle(board.querySelector("h3")).backgroundColor !== "rgba(0, 0, 0, 0)", counter: board.querySelectorAll("h3 [data-count]").length }; })()`);
   report("column headings and their counters stay at the top of the board while the cards scroll under them", sticky.scrolled && sticky.cardGone && sticky.opaque && sticky.counter === 7 && sticky.heads.slice(0, 4).every((y) => y === 0), sticky);
+  await browser.evaluate(`document.querySelector(".board").scrollTop = 0; document.querySelector("[data-sort-dir]").focus()`);
+  const tucked = [];
+  for (let i = 0; i < 30; i++) {
+    await (i < 15 ? realTab() : realShiftTab());
+    const m = await browser.evaluate(`(() => { const el = document.activeElement; if (!el.matches("a.ticket")) return null; const r = el.getBoundingClientRect(); const h = el.closest("[data-column]").querySelector("h3").getBoundingClientRect(); const b = document.querySelector(".board").getBoundingClientRect(); const shown = Math.min(r.bottom, b.bottom) - Math.max(r.top, h.bottom, b.top); return { key: el.getAttribute("data-key"), pct: Math.round(100 * shown / r.height) }; })()`);
+    if (m && m.pct < 100) tucked.push(m);
+  }
+  report("a card reached with Tab is never partly hidden under its column heading", tucked.length === 0, tucked);
   await shot("crowded-scrolled-1280");
   await browser.evaluate(`document.querySelector(".board").scrollTop = 0`);
   await click("[data-less]:not([hidden])");
@@ -278,6 +326,22 @@ try {
   report("the theme switch works from inside the header", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "light");
   const ticketHead = await browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector("header.doc")); return { border: s.borderTopWidth, display: s.display, padding: s.paddingTop }; })()`);
   report("a ticket page keeps its header card", ticketHead.border !== "0px" && ticketHead.display === "grid" && ticketHead.padding !== "0px", ticketHead);
+  await openBoard(path.join(site, "index.html"));
+  await browser.evaluate(`document.querySelector('a.ticket[data-key="work-beta-1"]').click()`);
+  await drawn(`document.body.classList.contains("view-ticket")`);
+  await sleep(100);
+  report("opening a ticket moves focus to its title", await browser.evaluate(`document.activeElement === document.querySelector("header.doc h1")`), await browser.evaluate(`document.activeElement.tagName`));
+  report("the ticket's own words are marked as Indonesian, the page stays English", await browser.evaluate(`document.documentElement.lang === "en" && Boolean(document.querySelector("header.doc h1 [lang=id]")) && Boolean(document.querySelector("#summary [lang=id]")) && !document.querySelector("#summary footer [lang=id]")`));
+  await browser.evaluate(`document.querySelector("[data-slot=appbar] a").click()`);
+  await drawn(`document.body.classList.contains("view-board")`);
+  await sleep(100);
+  report("going back to the board puts focus on the card of the ticket just read", await browser.evaluate(`document.activeElement.getAttribute("data-key")`) === "work-beta-1", await browser.evaluate(`document.activeElement.getAttribute("data-key") || document.activeElement.tagName`));
+  // An address typed by hand can hold anything; it must not break the way back to the board.
+  const errorsBefore = browser.pageErrors.length;
+  await browser.evaluate(`location.hash = "#a\\"b"`);
+  await drawn(`document.body.classList.contains("view-ticket")`);
+  await browser.evaluate(`location.hash = "#board"`);
+  report("a hand-typed address with a quote does not break going back to the board", (await drawn(`document.body.classList.contains("view-board")`)) && browser.pageErrors.length === errorsBefore, browser.pageErrors.slice(errorsBefore));
   await shot("ticket-1280");
 
   // An open page follows the data by itself: no server, no manual reload.
