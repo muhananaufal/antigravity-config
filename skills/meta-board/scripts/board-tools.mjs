@@ -345,12 +345,17 @@ function validateLink(item, trail, problems) {
   if (!item || !isText(item.label) || !isText(item.target)) problems.push(`${trail} needs "label" (what the document is) and "target" (its path or URL)`);
 }
 
-/** The board column a ticket sits in. Anything that needs the owner wins over the plain status. */
+/**
+ * The board column a ticket sits in. Anything that needs the owner wins over the plain status, with one
+ * exception: an idea stays an idea when all it has is an agent decision the owner has not seen. Nothing in an
+ * idea is binding yet (the panel weighs it again before the work starts), and on 2026-11-12 an idea sitting
+ * under "Needs your check" read as work waiting to be accepted. A question for the owner still moves it.
+ */
 function columnOf(t) {
   if (t.status === "done" || t.status === "cancelled") return t.status;
   const c = counts(t);
   if (c.unanswered) return "waiting";
-  if (t.status === "review" || c.unseen) return "review";
+  if (t.status === "review" || (c.unseen && t.status !== "idea")) return "review";
   return t.status;
 }
 
@@ -909,7 +914,8 @@ async function cmdList(args) {
     filters.push(`substr(t.${column}, 1, 10) ${operator} ?`);
     values.push(value);
   }
-  if (flag(args, "--waiting")) filters.push("t.status NOT IN ('done', 'cancelled') AND (t.unanswered > 0 OR t.unseen > 0 OR t.status = 'review')");
+  // The same rule as columnOf: an idea waits for the owner only when it asks a question.
+  if (flag(args, "--waiting")) filters.push("t.status NOT IN ('done', 'cancelled') AND (t.unanswered > 0 OR t.status = 'review' OR (t.unseen > 0 AND t.status <> 'idea'))");
   const limit = Number(option(args, "--limit") ?? 20);
   if (!Number.isInteger(limit) || limit < 1) throw new UsageError("--limit must be a positive number");
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
@@ -1011,8 +1017,21 @@ const PAGE_STYLE = `<style id="page-style">
   .wrap { grid-template-columns: minmax(0, 1fr); }
   /* The board wants the width of the screen; a ticket reads best at the width of its text. */
   body.view-board .wrap { max-width: 1840px; height: 100vh; height: 100dvh; padding-bottom: 16px; grid-template-rows: minmax(0, 1fr); }
-  body.view-board .wrap > main { display: flex; flex-direction: column; min-height: 0; }
-  body.view-board #board, body.view-board #board > [data-slot] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  /* On the board the header is a plain bar, not a card: the title and the theme switch on the left, the filters
+     on the right of the same row, and the board under both. A ticket page keeps the header card. */
+  body.view-board .wrap > main { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 24px; row-gap: 16px; align-items: center; min-height: 0; }
+  body.view-board header.doc { display: flex; align-items: center; gap: 20px; padding: 0; border: 0; border-radius: 0; background: none; }
+  body.view-board #filters { margin-top: 0; min-width: 0; }
+  body.view-board .filters { justify-content: flex-end; }
+  body.view-board #board { grid-column: 1 / -1; align-self: stretch; margin-top: 0; }
+  body.view-board #board, body.view-board #board > [data-slot] { min-height: 0; display: flex; flex-direction: column; }
+  body.view-board #board > [data-slot] { flex: 1 1 auto; }
+  /* Narrower than the filters need: the title and the theme switch keep one row, the filters take the next. */
+  @media (max-width: 1000px) {
+    body.view-board .wrap > main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+    body.view-board header.doc { justify-content: space-between; }
+    body.view-board .filters { justify-content: flex-start; }
+  }
   body.view-ticket .wrap { max-width: 940px; padding-bottom: 48px; }
   nav.toc, .toc-mobile { display: none; }
   header.doc h1 { margin-bottom: 0; }
@@ -1333,12 +1352,13 @@ ${body}
 
 function boardCard(t) {
   const c = counts(t);
+  // No pill for the project: the key in the card title already names its group and folder.
+  // Yellow is kept for what waits for the owner; checking a guess is the agent's job, so that pill is muted.
   const pills = [t.type ? `<span class="pill solid">${esc(t.type)}</span>` : "",
-    `<span class="pill info">${esc(t.group)} / ${esc(t.name)}</span>`,
     columnOf(t) !== t.status ? `<span class="pill accent">${STATUS_LABEL[t.status]}</span>` : "",
     c.unanswered ? `<span class="pill warn">${c.unanswered} question${c.unanswered > 1 ? "s" : ""} for you</span>` : "",
     c.unseen ? `<span class="pill warn">${c.unseen} agent decision${c.unseen > 1 ? "s" : ""} to review</span>` : "",
-    c.unverified ? `<span class="pill warn">${c.unverified} to verify</span>` : "",
+    c.unverified ? `<span class="pill muted">${c.unverified} to verify</span>` : "",
     c.returned ? `<span class="pill danger">Sent back ${c.returned}×</span>` : "",
     ...mergedInto(t).map((branch) => `<span class="pill ok">Merged into ${esc(branch)}</span>`)].filter(Boolean).join(" ");
   return `          <a class="card ticket" href="#${t.key}" data-project="${esc(t.project)}" data-created="${day(t.created_at)}" data-updated="${day(t.updated_at)}" data-id="${t.id}" data-key="${t.key}" data-num="${t.number}" data-ct="${Date.parse(t.created_at)}" data-ut="${Date.parse(t.updated_at)}">

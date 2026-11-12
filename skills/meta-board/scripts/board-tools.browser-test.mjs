@@ -114,6 +114,10 @@ try {
   report("project picker, title search, date range and sort share one row", row <= 4, row);
   const gaps = await browser.evaluate(`(() => { const boxes = ["[data-project-open]", "[data-title-search]", "[data-range-open]", "[data-sort-open]", "[data-sort-dir]"].map((s) => document.querySelector(s).getBoundingClientRect()); return boxes.slice(1).map((b, i) => Math.round(b.left - boxes[i].right)); })()`);
   report("the filter controls are evenly spaced", gaps.every((gap) => gap === gaps[0]) && gaps[0] >= 10, gaps);
+  // The title, the theme switch and the filters share one bar on a wide screen: title and theme left, filters right.
+  const wideBar = await browser.evaluate(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2) }; }; return { title: box("header.doc h1"), theme: box("header.doc .theme-switch"), filters: box(".filters"), main: box("main"), page: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
+  report("on a wide screen the title, the theme switch and the filters share one row", Math.abs(wideBar.title.mid - wideBar.theme.mid) <= 8 && Math.abs(wideBar.theme.mid - wideBar.filters.mid) <= 12, wideBar);
+  report("on a wide screen the theme switch follows the title and the filters end at the right edge", wideBar.title.right <= wideBar.theme.left && wideBar.theme.right <= wideBar.filters.left && wideBar.main.right - wideBar.filters.right <= 8, wideBar);
   report("the Filters and Board headings take no room", await browser.evaluate(`[...document.querySelectorAll("section.bare > h2")].every((h) => h.getBoundingClientRect().width <= 1)`));
 
   // The project picker: opens, narrows as you type, picks with the keyboard, closes with Escape.
@@ -224,6 +228,8 @@ try {
   report("on a phone the columns sit side by side and the board scrolls sideways, the page does not", layout.sameRow && layout.scrolls && layout.pageWide, layout);
   const phone = await browser.evaluate(`(() => { const bar = document.querySelector(".filters"); const tops = [...bar.children].map((c) => { const r = c.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }); return { oneRow: Math.max(...tops) - Math.min(...tops) <= 4, scrolls: bar.scrollWidth > bar.clientWidth + 50, pageStill: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
   report("on a phone the filters stay in one row that scrolls sideways, the page does not", phone.oneRow && phone.scrolls && phone.pageStill, phone);
+  const phoneBar = await browser.evaluate(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2) }; }; return { title: box("header.doc h1"), theme: box("header.doc .theme-switch"), filters: box(".filters"), main: box("main"), page: document.documentElement.scrollWidth <= innerWidth + 1 }; })()`);
+  report("on a phone the title and the theme switch share one row and the filters sit on the row below", Math.abs(phoneBar.title.mid - phoneBar.theme.mid) <= 8 && phoneBar.title.right <= phoneBar.theme.left && phoneBar.filters.top >= phoneBar.theme.bottom && phoneBar.theme.right <= 390 && phoneBar.page, phoneBar);
   await click("[data-project-open]");
   const panel = await browser.evaluate(`(() => { const el = document.querySelector("[data-project-panel]"); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { inside: r.left >= 0 && r.right <= innerWidth, uncovered: Boolean(top) && el.contains(top), tall: r.height > 100 }; })()`);
   report("on a phone the project list opens inside the screen and is not clipped by the scrolling row", panel.inside && panel.uncovered && panel.tall, panel);
@@ -270,6 +276,8 @@ try {
   report("ticket page shows created and updated dates", /Created\s*5 Nov 2026/.test(await browser.evaluate(`document.querySelector("header.doc").textContent`)) && /Updated\s*20 Nov 2026/.test(await browser.evaluate(`document.querySelector("header.doc").textContent`)));
   await click('[data-theme-set="light"]');
   report("the theme switch works from inside the header", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "light");
+  const ticketHead = await browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector("header.doc")); return { border: s.borderTopWidth, display: s.display, padding: s.paddingTop }; })()`);
+  report("a ticket page keeps its header card", ticketHead.border !== "0px" && ticketHead.display === "grid" && ticketHead.padding !== "0px", ticketHead);
   await shot("ticket-1280");
 
   // An open page follows the data by itself: no server, no manual reload.
