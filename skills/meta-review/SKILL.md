@@ -32,6 +32,8 @@ Tiga keadaan memakai skill ini:
 
 **Kapan:** di akhir setiap tugas yang mengubah kode, setelah exit gate `AGENTS.md` §5.7 (test dan bukti segar sudah ada). Walkthrough tidak menggantikan exit gate; ia menyajikan hasilnya untuk dibaca user.
 
+**Review mandiri dulu.** Sebelum walkthrough ditulis, baca diff sendiri dari awal sampai akhir (`git diff <base>..HEAD`) sebagai reviewer, bukan sebagai penulisnya, dan cari empat hal: berkas atau baris yang berubah di luar permintaan; sisa kerja (log debug, kode yang dikomentari, berkas sementara); nama dan pesan yang tidak mengikuti pola repo; jalur gagal yang tidak punya test. Yang ditemukan diperbaiki dulu, lalu disebut di baris **Bukti** ("review mandiri: 2 temuan, diperbaiki di `<commit>`"). Tidak menemukan apa-apa → tulis "review mandiri: nihil, <jumlah> berkas dibaca". Review mandiri tidak menggantikan review user; ia hanya membuang hal yang tidak layak menyita waktu user.
+
 **Disusun menurut alur, bukan menurut berkas.** Diff disusun per berkas; user perlu memahami jalannya perubahan dari pintu masuk sampai data.
 
 **Isi, dengan urutan tetap:**
