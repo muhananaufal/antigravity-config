@@ -87,6 +87,7 @@ flowchart TD
    | Catatan rilis | `<proyek>-release-<YYYY-MM-DD>.html` | `hris-release-2026-11-10.html` |
    | Penawaran | `<proyek>-<topik>-proposal.html` | `kasir-aplikasi-toko-proposal.html` |
    | Laporan kemajuan | `<proyek>-progress-<YYYY-MM-DD>.html` | `hris-progress-2026-11-10.html` |
+   | Rekap bulanan per klien | `<proyek>-progress-<YYYY-MM>.html` (satu per bulan; `skills/meta-board/SKILL.md`, bagian Rekap per klien) | `kasir-toko-progress-2026-10.html` |
 
    Handover, swipe, catatan rilis, dan laporan kemajuan diberi tanggal karena dibuat berulang; runbook tidak, karena ia satu berkas yang terus diperbarui; PRD, RFC, dan ADR tidak, karena satu berkas per topik. Nomor ADR berurutan per proyek: lihat nomor terakhir di foldernya sebelum memberi nomor baru. Dua dokumen berjenis sama di hari yang sama dibedakan lewat topiknya, bukan lewat akhiran `-2`.
 4. **Buat kerangka:**
