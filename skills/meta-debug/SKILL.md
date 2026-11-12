@@ -32,7 +32,7 @@ Menebak perbaikan terasa lebih cepat. Ia tidak. Tebakan yang meleset meninggalka
 
 ### Fase 1 — Investigasi Akar Masalah
 
-1. **Baca pesan error sampai habis.** Termasuk stack trace penuh dan pesan yang tampak membosankan. Pesan error kerap sudah memuat jawabannya; melewatinya adalah cara termahal menghemat sepuluh detik.
+1. **Baca pesan error sampai habis.** Termasuk stack trace penuh dan pesan yang tampak membosankan. Pesan error kerap sudah memuat jawabannya; melewatinya adalah cara termahal menghemat sepuluh detik. **CI yang merah termasuk di sini:** sebelum menyebut penyebabnya, baca log langkah yang gagal (`gh run list --branch <branch> --limit 5`, lalu `gh run view <id> --log-failed`; untuk pull request, `gh pr checks <nomor>` dulu). Menebak dari nama job atau dari "biasanya karena cache" DILARANG. Log tidak bisa dibuka (tidak ada akses, run sudah kedaluwarsa) → katakan itu, dan reproduksi langkahnya secara lokal.
 2. **Reproduksi secara konsisten.** Bug yang belum bisa dipanggil sesuka hati belum bisa didebug — yang Anda lakukan sesudahnya cuma menunggu keberuntungan.
 3. **Periksa perubahan terakhir.** `git log`, `git diff`, `git bisect` bila perlu. "Tadi jalan" adalah petunjuk paling berharga yang sering diabaikan.
 4. **Sistem multi-komponen → pasang log diagnostik di TIAP batas.** Isolasi komponen mana yang menerima data benar dan mana yang meneruskan data salah.
