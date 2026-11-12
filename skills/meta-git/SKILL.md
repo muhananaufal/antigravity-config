@@ -476,6 +476,22 @@ git commit -m "feat(scope): deskripsi unit logis 2"
 
 **Worktree** (`AGENTS.md` §5.2): bila harness menyediakan tool native (`EnterWorktree` / `/worktree`), **pakai itu lebih dulu** — ia menangani penempatan dan pembersihan sendiri. `git worktree add` mentah di atas harness yang punya tool sendiri melahirkan state hantu yang tidak bisa dilacak lingkungannya. Jangan melawan harness.
 
+### Bekerja di worktree
+
+Worktree memisahkan **berkas git**, tetapi tidak memisahkan apa pun yang ada di luar git: dependency, `.env`, database, port, dan cache. Tiga kejadian di `shared/LEARNED.md` lahir dari celah itu. Bagian ini berlaku untuk semua pemakaian worktree: review PR rekan (`skills/meta-review/SKILL.md` bagian 2), hotfix saat fitur lain belum selesai, menunggu CI lokal yang panjang, dan sesi agen yang berjalan paralel.
+
+| Yang harus dipisahkan | Aturannya | Kejadian asalnya |
+| :--- | :--- | :--- |
+| Dependency (`vendor/`, `node_modules/`) | Salinan sendiri, dipasang di dalam worktree. **DILARANG junction atau symlink** ke tree utama. Setelah memasang di proyek Composer: `composer dump-autoload` | altrms 2026-10-06: `vendor/` junction membuat autoload memuat `app/` tree utama, sehingga test "main" sebenarnya menguji kode staging |
+| Database | Database terpisah atau SQLite yang ditetapkan **di `.env` worktree sebelum test pertama**. Konfigurasi test yang ter-commit (misalnya `phpunit.xml`) diperiksa dulu: ke database mana ia menunjuk | altrms 2026-09-30: test di worktree memakai `phpunit.xml` yang menunjuk MySQL, dan `RefreshDatabase` menghapus database dev |
+| `.env` dan rahasia | `.env` sendiri, disalin dari `.env.example` lalu diisi untuk worktree itu. Rahasia production tidak disalin | — |
+| Port dan layanan | Dev server, queue worker, dan layanan lain di worktree memakai port sendiri supaya tidak bentrok dengan tree utama | — |
+| Pekerjaan yang belum di-commit | **Jangan `git stash` sebelum menjalankan test.** Bila tree utama sedang terkunci CI yang panjang, kerjakan perubahan di worktree, bukan di stash | pentahoot 2026-10-10: menghindari hook dengan `--no-verify` saat CI lokal berjalan; jalan yang benar adalah worktree |
+
+**Penempatan:** di luar folder repo, dengan nama yang menyebut tujuannya (`../<repo>-pr-123`, `../<repo>-hotfix-login`), supaya tidak ikut terbaca alat yang memindai repo.
+
+**Pembersihan:** mengikuti butir 7 di atas. Database uji dan berkas yang dibuat khusus untuk worktree itu ikut dihapus; berkas tak dikenal ditunjukkan dulu ke user.
+
 ---
 
 ## §7. PRE-COMMIT CHECKLIST

@@ -68,7 +68,7 @@ Hampir semua panel yang meleset di proyek user meleset di sini, bukan di lensa: 
 | # | Pertanyaan | Yang dicari |
 | :-- | :--- | :--- |
 | 1 | **Siapa lagi yang memakai yang akan saya ubah?** | Semua pemanggil fungsi, kelas, route, view, kolom, key response. Jumlahnya disebut. |
-| 2 | **Apakah ada modul kembaran?** | Modul sejenis yang sudah memecahkan hal yang sama (mis. `off` vs `booking`). Dibaca dulu; ia bukti termurah. |
+| 2 | **Apakah ada modul kembaran?** | Modul sejenis yang sudah memecahkan hal yang sama (mis. `off` vs `booking`). Dibaca dulu; ia bukti termurah. **Penjaga pola:** untuk setiap kode baru yang akan ditulis, sebut implementasi sejenis yang akan ditiru dengan `berkas:baris`, dan masukkan ke `sources` tiketnya. Walkthrough di akhir (`skills/meta-review/SKILL.md` bagian 1) menunjukkan apakah kodenya memang mengikutinya. Tidak ada yang sejenis → sebut terang, karena itu berarti pola baru yang perlu keputusan user. |
 | 3 | **Komponen bersama apa yang tersentuh?** | Policy, Gate, middleware, FormRequest, helper, partial view, config, tabel lookup. Melonggarkan satu = melonggarkan semua pemakainya. |
 | 4 | **Kontrak apa yang berubah?** | Bentuk request/response, nama key **dan maknanya**, skema, event, format berkas, URL. |
 | 5 | **Apa kata riwayat nyata?** | `failed_jobs`, tabel log, `git log` berkasnya, isu lama. Jangan menilai "jarang terjadi" dari membaca kode. |

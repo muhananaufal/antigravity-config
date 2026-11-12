@@ -50,7 +50,7 @@
 │   ├── LEARNED.md              # Living Brain — pelajaran yang sudah dibayar mahal
 │   └── tool-claude-code.md     # Adaptor Claude Code (terjemahan mekanisme tool)
 │
-├── skills/                     # Sembilan skill aktif.
+├── skills/                     # Sepuluh skill aktif.
 │   ├── meta-panel/             # ★ GERBANG UTAMA — klasifikasi + Panel 10 lensa
 │   │   └── references/         # Peta keterkaitan, satu berkas per lensa, pohon keputusan stack
 │   ├── meta-debug/             # Debugging sistematis — akar masalah sebelum perbaikan
@@ -60,6 +60,7 @@
 │   ├── meta-prd/               # Dokumen HTML (PRD, RFC, ADR, laporan) dengan satu gaya
 │   ├── meta-handover/          # Serah terima sesi — bawaan HTML lewat meta-prd
 │   ├── meta-swipe/             # Mencoba aplikasi di browser per peran, dengan daftar periksa
+│   ├── meta-review/            # Walkthrough hasil kerja agen, review PR rekan, umpan balik
 │   └── meta-board/             # Papan tiket dan catatan keputusan lintas proyek
 │
 └── plugins/                    # Plugin pihak ketiga (Apache-2.0) — ter-gitignore
@@ -179,6 +180,15 @@ Mencoba aplikasi web lewat browser sebagai tiap peran, **hanya bila diminta**.
 - **Daftar periksa di repo proyek** (`.swipe/checklist.json`) dan satu berkas hasil per swipe, supaya swipe berikutnya mengulang langkah yang sama dan menunjukkan apa yang berubah.
 - **`scripts/swipe-tools.mjs`:** `init`, `validate`, `plan`, `diff`, `report`. Laporan HTML dibangun dari data, bukan ditulis tangan.
 - **Pagar:** hanya alamat lokal atau dev yang disebut user, password tidak diketik maupun ditulis, aksi yang tidak bisa dibalik ditanyakan dulu, data buatan swipe tidak dibersihkan otomatis.
+
+### `meta-review`
+
+Untuk cara kerja di mana AI menulis kode dan user me-review. Bagian mekanis dikerjakan agen, penilaian tetap di user.
+
+- **Walkthrough** di akhir setiap tugas yang mengubah kode: disusun menurut alur (pintu masuk sampai data), tiap langkah menunjuk `berkas:baris` dan bukti, penanda risiko merah/kuning/hijau menurut jenis perubahan, pola yang ditiru, keraguan agen, dan langkah coba sendiri.
+- **Review PR rekan** di worktree terpisah: skrip berisiko dibaca sebelum dijalankan, test dan CI, coba di browser lewat `meta-swipe`, walkthrough, dan draf komentar. Tidak ada yang dikirim ke PR tanpa persetujuan teks persisnya.
+- **Umpan balik** tiga tingkat (menghalangi, sebaiknya, kecil), dijawab per butir; review ulang hanya menampilkan perubahan sejak review terakhir.
+- **Aturan proyek dari review:** komentar yang berulang diusulkan menjadi aturan di `AGENTS.md` proyek, ditulis setelah user setuju.
 
 ### `meta-board`
 
