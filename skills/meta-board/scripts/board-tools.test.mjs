@@ -412,6 +412,38 @@ let idIdea = null, idNext = null;
   expect("report: the board card marks a ticket with an open guess", open.code === 0 && /1 to verify/.test(loadData(site2).board));
 }
 
+// --- card pills and columns: an idea stays an idea ------------------------------------------------
+{
+  const NOTES = path.join(TMP, "personal", "catatan-ide");
+  fs.mkdirSync(NOTES, { recursive: true });
+  const idea = (title, decisions) => ({ title, status: "idea", type: "feature", decisions,
+    summary: "Ide ini dicatat untuk menguji kolom papan. Isinya tidak penting, yang diuji adalah di kolom mana kartunya tampil." });
+  const quiet = keyOf(tool(["add", "--file", file(idea("Ide dengan keputusan agen saja", [agentDecision()])), "--dir", NOTES]).text);
+  const asking = keyOf(tool(["add", "--file", file(idea("Ide dengan pertanyaan untuk pemilik", [pendingDecision()])), "--dir", NOTES]).text);
+  const working = keyOf(tool(["add", "--file", file({ ...ticket(), title: "Pekerjaan dengan keputusan agen saja", decisions: [agentDecision()] }), "--dir", NOTES]).text);
+  const guess = keyOf(tool(["add", "--file", file({ ...ticket(), title: "Pekerjaan dengan satu dugaan terbuka", unverified: [{ claim: "Data lama lengkap.", check: "Hitung baris kosong." }] }), "--dir", NOTES]).text);
+  expect("columns: the four tickets were recorded", Boolean(quiet && asking && working && guess), [quiet, asking, working, guess].join(","));
+
+  const site3 = path.join(TMP, "site3");
+  tool(["report", "--out", site3]);
+  const board = loadData(site3).board;
+  const lanes = board.split("<div data-column>").slice(1).map((html) => ({ title: (/<h3>([^<]+) </.exec(html) || [])[1], html }));
+  const laneOf = (key) => (lanes.find((lane) => lane.html.includes(`data-key="${key}"`)) || {}).title;
+  const cardOf = (key) => (new RegExp(`<a class="card ticket"[^>]*data-key="${key}"[^]*?</a>`).exec(board) || [""])[0];
+
+  expect("columns: an idea with only an unseen agent decision stays in Idea", laneOf(quiet) === "Idea", laneOf(quiet));
+  expect("columns: that idea still carries the agent decision pill", /1 agent decision to review/.test(cardOf(quiet)), cardOf(quiet));
+  expect("columns: an idea with a question for the owner moves to Waiting for you", laneOf(asking) === "Waiting for you", laneOf(asking));
+  expect("columns: approved work with an unseen agent decision still moves to Needs your check", laneOf(working) === "Needs your check", laneOf(working));
+
+  const waiting = tool(["list", "--waiting", "--project", "catatan-ide"]);
+  expect("waiting: lists the question and the approved work, not the idea that only has an agent decision",
+    waiting.text.includes(asking) && waiting.text.includes(working) && !new RegExp(`^${quiet}\\b`, "m").test(waiting.text), waiting.text);
+
+  expect("cards: no pill repeats the group and project; the key in the title names them", !/<span class="pill info">/.test(board) && cardOf(quiet).includes(`<h4>${quiet} · `), cardOf(quiet));
+  expect("cards: an open guess is a muted pill, not a warning", /<span class="pill muted">1 to verify<\/span>/.test(cardOf(guess)) && !/pill warn">1 to verify/.test(board), cardOf(guess));
+}
+
 // --- the page follows the data by itself -----------------------------------------------------------
 {
   // The page lives in a "site" folder beside the board file, so a throwaway board never touches the real one.
