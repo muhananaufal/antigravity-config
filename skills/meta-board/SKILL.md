@@ -39,6 +39,7 @@ Alat dipanggil dengan `node ~/.gemini/config/skills/meta-board/scripts/board-too
 | Sebelum menyajikan panel | `board search "<kata kunci>" --project <nama-folder>`. Keputusan lama yang menyangkut hal yang sama dibuka (`show`) dan disebut di panel; memutuskan ulang hal yang sudah diputuskan tanpa menyebutnya adalah cacat panel. |
 | User menyetujui panel (perubahan kecil ke atas) | Tulis berkas tiket, `board add --file <berkas> --dir <root proyek>`. **Sebelum** membuat branch dan menulis kode. |
 | User melempar ide yang belum mau dikerjakan | `board add` dengan `"status": "idea"`. Cukup judul dan ringkasan. |
+| Ide pribadi yang belum punya folder proyek (rencana rumah, produk yang belum dimulai) | Tanyakan foldernya ke user. Bila user menyerahkan, pakai folder yang memuat folder papan (induk dari folder `board.db`) dan sebut pilihan itu ke user. Saat proyeknya punya folder sendiri, ide dicatat ulang di proyek itu; karena `follows` hanya berlaku di proyek yang sama, kunci ide lama disebut di `body`. |
 | Ide disetujui setelah panelnya | `board approve <kunci> --file <berkas>` |
 | Mulai mengerjakan | Pindah ke branch tiket, lalu `board set <kunci> --status doing` |
 | User menjawab butir "perlu keputusanmu" | `board decide <kunci> --file <berkas>`; bila menjawab pertanyaan yang sudah tercatat, tambah `--answers K<n>` |
@@ -50,7 +51,7 @@ Alat dipanggil dengan `node ~/.gemini/config/skills/meta-board/scripts/board-too
 | Dokumen dibuat untuk pekerjaan ini (PRD, handover, laporan swipe) | `board link <kunci> --label "<apa>" --target "<path atau URL>"` |
 | Akhir sesi, pekerjaan belum selesai | `board note <kunci> --text "<sampai mana, apa berikutnya>"` |
 | Pekerjaan selesai menurut agen | `board set <kunci> --status review --evidence "<perintah dan hasilnya>" --commit <hash>` |
-| User menerima hasilnya | `board set <kunci> --status done --words "<kalimat user>"` |
+| User menerima hasilnya | Sebelum menandai done, sebut keputusan agen di tiket itu yang belum dilihat pemilik (tanda `agent decision*` di `list`). Setelah user melihatnya: `board review <kunci> K<n>`. Lalu `board set <kunci> --status done --words "<kalimat user>"` |
 | User bilang belum sesuai | Lihat §3 |
 | Pekerjaan sudah di-merge ke branch integrasi (`meta-git` §6), termasuk lewat pull request yang sudah masuk (`git fetch` dulu) | `board merged <kunci> --into <branch>`. Diterima belum tentu sudah di-merge; keduanya dicatat terpisah. Boleh lebih dari sekali (ke `develop`, lalu ke `main`). |
 | Penyelidikan bug menemukan akar masalahnya (`meta-debug`) | Perbaikannya lewat panel ringkas, lalu jadi tiket dengan branch `fix/...`; akar masalah dan buktinya masuk `summary` dan `sources` |
@@ -63,7 +64,9 @@ Alat dipanggil dengan `node ~/.gemini/config/skills/meta-board/scripts/board-too
 
 **Tiket disebut dengan kuncinya: `<kunci proyek>-<nomor>`** (mis. `devivace-altrms-3`), di perintah, di pesan ke user, di handover, dan di commit. Tiap proyek menghitung tiketnya sendiri dari 1, jadi nomor saja tidak menunjuk satu tiket dan ditolak alat.
 
-**Berkas tiket sementara** (`--file`) ditulis ke folder sementara atau scratch, BUKAN ke dalam repo proyek; berkas itu tidak boleh ikut ter-commit.
+**Berkas tiket sementara** (`--file`) ditulis ke folder sementara atau scratch, BUKAN ke dalam repo proyek; berkas itu tidak boleh ikut ter-commit. Path Windows di dalam JSON ditulis dengan garis miring biasa (`C:/Projects/...`): garis miring terbalik tunggal merusak JSON, dan alat menolaknya dengan petunjuk itu.
+
+**Tautan dokumen** (`board link`) memakai path absolut bila dokumennya di luar repo atau dibuka dari papan: path absolut tampil sebagai tautan `file:///` yang bisa diklik dari halaman papan yang dibuka dari disk, sedangkan path relatif tampil sebagai teks.
 
 ---
 
@@ -158,7 +161,7 @@ Aturannya:
 
 ```
 [ ] Tiket dicatat SEBELUM kode ditulis
-[ ] user_words dan --words adalah salinan huruf demi huruf, dari pesan tentang tiket ini
+[ ] user_words dan --words adalah salinan huruf demi huruf, dari pesan tentang tiket ini; setelah ditulis, `show` dicocokkan kata per kata dengan pesan aslinya (salah ketik saat menyalin ulang adalah sumber kesalahan yang paling sering)
 [ ] Tiap "perlu keputusanmu" yang dijawab ada di decisions; tiap bawaan saya ada sebagai keputusan agen
 [ ] rejected berisi pilihan yang benar-benar dipertimbangkan
 [ ] Dugaan ada di unverified, bukan di sources

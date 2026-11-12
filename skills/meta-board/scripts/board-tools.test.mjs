@@ -387,6 +387,8 @@ let idIdea = null, idNext = null;
   const link = tool(["link", x, "--label", "Laporan swipe ekspor", "--target", ".swipe/reports/2026-11-17-export.html"]);
   const badLink = tool(["link", x, "--label", "Laporan"]);
   expect("link: adds a related document, and needs both a label and a target", link.code === 0 && /L2/.test(link.text) && badLink.code !== 0, link.text + badLink.text);
+  tool(["link", x, "--label", "Peta konsep", "--target", "C:/Projects/practice/.ago/peta konsep.html"]);
+  tool(["link", x, "--label", "Dokumentasi", "--target", "https://example.com/docs"]);
 
   const site2 = path.join(TMP, "site2");
   tool(["report", "--out", site2]);
@@ -394,6 +396,15 @@ let idIdea = null, idNext = null;
   const order = [...page.matchAll(/<section id="([a-z-]+)"/g)].map((m) => m[1]).join(",");
   expect("report: the ticket page shows the three sections in a fixed order", order === "summary,decisions,done-when,out-of-scope,unverified,sources,links,history", order);
   expect("report: a checked guess shows its result, and links are listed", /Checked/.test(page) && page.includes("memori puncak 180 MB") && page.includes("Laporan swipe ekspor") && page.includes(".swipe/reports/2026-11-17-export.html"));
+  expect("report: an absolute local path is a clickable file link, a relative path stays text, a web address stays a link",
+    page.includes('<a href="file:///C:/Projects/practice/.ago/peta%20konsep.html">C:/Projects/practice/.ago/peta konsep.html</a>')
+    && page.includes("<code>.swipe/reports/2026-11-17-export.html</code>")
+    && page.includes('<a href="https://example.com/docs">https://example.com/docs</a>'),
+    (page.match(/<section id="links">[\s\S]*?<\/section>/) || [""])[0]);
+  const badJson = path.join(TMP, "backslash.json");
+  fs.writeFileSync(badJson, '{ "title": "x", "body": "lihat C:\\Projects\\demo" }');
+  const backslash = tool(["add", "--file", badJson, "--dir", BLOG]);
+  expect("add: JSON broken by a Windows backslash path says to use forward slashes", backslash.code !== 0 && /forward slash/i.test(backslash.text), backslash.text);
   const plain = loadData(site2).tickets[id].body;
   expect("report: a ticket without them shows no empty sections", !/id="out-of-scope"|id="unverified"|id="links"/.test(plain));
   const open = tool(["add", "--file", file({ ...full(), title: "Impor karyawan dari Excel" }), "--dir", BLOG]);
