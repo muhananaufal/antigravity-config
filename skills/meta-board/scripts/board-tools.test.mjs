@@ -458,7 +458,8 @@ let idIdea = null, idNext = null;
   expect("lang: the tool's own labels stay unmarked", view.body.includes("<footer>Your words.</footer>") && view.body.includes('<b>Chosen.</b> <span lang="id">'));
   expect("status: the filter row carries a visually hidden status region", data.filters.includes('<p class="sr-only" role="status" data-board-status></p>'), data.filters.slice(0, 200));
   expect("menu: the page carries one command menu dialog outside the board and ticket sections", (shell.match(/<dialog class="palette" data-palette /g) || []).length === 1 && shell.indexOf("data-palette ") > shell.lastIndexOf("</section>"));
-  expect("menu: the filter row has a Commands button announcing Ctrl+/", /<button class="chip" type="button" data-palette-open aria-keyshortcuts="Control\+\/">Commands <kbd>Ctrl \/<\/kbd><\/button>/.test(data.filters), data.filters.slice(-400));
+  expect("menu: the page has one floating Commands button announcing Ctrl+/, with room for the active filter count", (shell.match(/<button class="fab" type="button" data-palette-open aria-keyshortcuts="Control\+\/"><span>Commands<\/span> <kbd>Ctrl \/<\/kbd><span class="fab-count" data-filter-count hidden><\/span><\/button>/g) || []).length === 1);
+  expect("menu: the filter row itself carries no Commands button", !data.filters.includes("data-palette-open"), data.filters.slice(-400));
   expect("theme: Light and Dark state they are not chosen",/data-theme-set="light" aria-pressed="false"/.test(shell) && /data-theme-set="dark" aria-pressed="false"/.test(shell));
 }
 
