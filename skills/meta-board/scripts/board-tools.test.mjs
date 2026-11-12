@@ -444,6 +444,22 @@ let idIdea = null, idNext = null;
   expect("cards: an open guess is a muted pill, not a warning", /<span class="pill muted">1 to verify<\/span>/.test(cardOf(guess)) && !/pill warn">1 to verify/.test(board), cardOf(guess));
 }
 
+// --- WCAG 2.2: language of parts, status messages, theme state ----------------------------------------
+{
+  const site4 = path.join(TMP, "site4");
+  tool(["report", "--out", site4]);
+  const data = loadData(site4);
+  const shell = fs.readFileSync(path.join(site4, "index.html"), "utf8");
+  const view = data.tickets[id];
+  expect("lang: the page is English", /<html lang="en"/.test(shell));
+  expect("lang: a card title written by the owner is marked Indonesian, the key is not", new RegExp(`<h4>${id} · <span lang="id">Batas tiga duty`).test(data.board), (new RegExp(`<h4>${id}[^<]*<[^>]*>`).exec(data.board) || [""])[0]);
+  expect("lang: the ticket title is marked Indonesian", /^<span lang="id">Batas tiga duty/.test(view.title), view.title);
+  expect("lang: summary, decisions and the owner's words are marked Indonesian", view.body.includes('<span lang="id">Karyawan hanya bisa mengajukan') && view.body.includes('<span lang="id">Dihitung per duty.</span>') && view.body.includes('<span lang="id">per duty aja ya'), view.body.slice(0, 300));
+  expect("lang: the tool's own labels stay unmarked", view.body.includes("<footer>Your words.</footer>") && view.body.includes('<b>Chosen.</b> <span lang="id">'));
+  expect("status: the filter row carries a visually hidden status region", data.filters.includes('<p class="sr-only" role="status" data-board-status></p>'), data.filters.slice(0, 200));
+  expect("theme: Light and Dark state they are not chosen", /data-theme-set="light" aria-pressed="false"/.test(shell) && /data-theme-set="dark" aria-pressed="false"/.test(shell));
+}
+
 // --- the page follows the data by itself -----------------------------------------------------------
 {
   // The page lives in a "site" folder beside the board file, so a throwaway board never touches the real one.

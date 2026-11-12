@@ -1007,6 +1007,11 @@ const esc = (value) => String(value ?? "")
   .replace(/\b(T)(ODO)\b|\b(T)(BD)\b|\b(F)(IXME)\b/g, (m, a, b, c, d, e, f) => `${a || c || e}&#8203;${b || d || f}`)
   .replace(/(lorem) (ipsum)/gi, "$1&#8203; $2");
 
+// WCAG 2.2 3.1.2: the page is English (the tool's words), while what the owner and the agent write is Indonesian
+// (AGENTS.md section 7), so every such passage carries its own language for screen readers.
+const CONTENT_LANG = "id";
+const say = (value) => `<span lang="${CONTENT_LANG}">${esc(value)}</span>`;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso) => iso.slice(0, 10);
 const showDate = (iso) => { const [y, m, d] = day(iso).split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
@@ -1029,7 +1034,8 @@ const PAGE_STYLE = `<style id="page-style">
   /* Narrower than the filters need: the title and the theme switch keep one row, the filters take the next. */
   @media (max-width: 1000px) {
     body.view-board .wrap > main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-    body.view-board header.doc { justify-content: space-between; }
+    /* At 320 CSS px (WCAG 2.2 1.4.10) the title and the theme switch no longer fit side by side, so the switch wraps. */
+    body.view-board header.doc { justify-content: space-between; flex-wrap: wrap; row-gap: 12px; }
     body.view-board .filters { justify-content: flex-start; }
   }
   body.view-ticket .wrap { max-width: 940px; padding-bottom: 48px; }
@@ -1038,6 +1044,9 @@ const PAGE_STYLE = `<style id="page-style">
   header.doc .meta { margin: 12px 0 0; }
   @media print { header.doc .theme-switch { display: none; } }
   .appbar { margin: 0 0 16px; font-weight: 600; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The title takes focus when a ticket opens so the change is announced; it is not a control, so no ring. */
+  header.doc h1[tabindex]:focus { outline: none; }
   section.bare { margin-top: 20px; }
   section.bare + section.bare { margin-top: 28px; }
   #decisions .stack { gap: 16px; }
@@ -1048,7 +1057,8 @@ const PAGE_STYLE = `<style id="page-style">
   /* One gap for all five controls, so Created and Updated do not sit closer together than their neighbours. */
   .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .filters .chips { margin: 0; flex-wrap: nowrap; gap: 12px; }
-  .filters input[type="search"] { font: 500 15px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 999px; padding: 9px 16px; min-height: 40px; }
+  /* WCAG 2.2 1.4.11: the border is what marks the box as an input, so it needs 3:1; --line-strong measured 1.34:1. */
+  .filters input[type="search"] { font: 500 15px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--muted); border-radius: 999px; padding: 9px 16px; min-height: 40px; }
   .filters input[type="search"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .title-search { flex: 1 1 220px; max-width: 360px; min-width: 0; }
   .picker-panel.narrow { width: min(220px, 86vw); }
@@ -1072,7 +1082,8 @@ const PAGE_STYLE = `<style id="page-style">
   }
   /* The board page itself does not scroll: the board takes what is left of the screen and scrolls in both
      directions inside its own box, with the column headings pinned to its top while the cards move under them. */
-  .board { overflow: auto; flex: 1 1 auto; min-height: 0; scroll-snap-type: x proximity; }
+  /* The padding keeps a card scrolled into view by focus clear of the sticky column heading (WCAG 2.2 2.4.11/2.4.12). */
+  .board { overflow: auto; flex: 1 1 auto; min-height: 0; scroll-snap-type: x proximity; scroll-padding-top: 56px; }
   /* The lanes are as tall as the longest column, so a short column's heading stays pinned as long as a long one's. */
   .lanes { display: flex; gap: 16px; align-items: stretch; width: max-content; min-height: 100%; padding-bottom: 12px; }
   .lanes > div { flex: 0 0 min(300px, 82vw); scroll-snap-align: start; }
@@ -1222,6 +1233,7 @@ window.__initBoard = function () {
   var focusDay = today;
   var shownMonth = firstOf(today);
 
+  var lastFilter = null;
   function apply() {
     if (!projectPicker.has(state.project)) state.project = "";
     if (state.field !== "updated") state.field = "created";
@@ -1267,6 +1279,15 @@ window.__initBoard = function () {
       more.textContent = "Show " + Math.min(PAGE, left) + " more (" + left + " left)";
       col.querySelector("[data-less]").hidden = limit <= PAGE || matching.length <= PAGE;
     });
+    // WCAG 2.2 4.1.3: a changed filter announces how many tickets are shown, without moving focus.
+    // The first draw (and a reload, which restores the same filter) stays silent; only a change is news.
+    var filterNow = JSON.stringify([state.project, state.field, state.from, state.to, wanted.join(" ")]);
+    if (lastFilter !== null && filterNow !== lastFilter) {
+      var shownCount = columns.reduce(function (sum, col) { return sum + Number(col.querySelector("[data-count]").textContent); }, 0);
+      var status = document.querySelector("[data-board-status]");
+      if (status) status.textContent = shownCount + (shownCount === 1 ? " ticket shown" : " tickets shown");
+    }
+    lastFilter = filterNow;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* see above */ }
   }
 
@@ -1362,7 +1383,7 @@ function boardCard(t) {
     c.returned ? `<span class="pill danger">Sent back ${c.returned}×</span>` : "",
     ...mergedInto(t).map((branch) => `<span class="pill ok">Merged into ${esc(branch)}</span>`)].filter(Boolean).join(" ");
   return `          <a class="card ticket" href="#${t.key}" data-project="${esc(t.project)}" data-created="${day(t.created_at)}" data-updated="${day(t.updated_at)}" data-id="${t.id}" data-key="${t.key}" data-num="${t.number}" data-ct="${Date.parse(t.created_at)}" data-ut="${Date.parse(t.updated_at)}">
-            <h4>${t.key} · ${esc(t.title)}</h4>
+            <h4>${t.key} · ${say(t.title)}</h4>
             <p class="pills">${pills}</p>
             <p class="dates">Created ${showDate(t.created_at)} · Updated ${showDate(t.updated_at)}</p>
           </a>`;
@@ -1437,6 +1458,7 @@ function boardFragments(tickets, projects) {
         </div>
         <button class="chip" type="button" data-sort-dir aria-label="Descending; switch to ascending">&darr;</button>
       </div>
+      <p class="sr-only" role="status" data-board-status></p>
 ${RANGE_DIALOG}`,
   board: `      <div class="board"><div class="lanes">
 ${columns}
@@ -1444,37 +1466,37 @@ ${columns}
 }
 
 function decisionCard(d, index) {
-  const head = `<h4>K${index + 1} · ${esc(d.question)}</h4>`;
+  const head = `<h4>K${index + 1} · ${say(d.question)}</h4>`;
   if (isPending(d)) return `      <div class="card">${head}<p><span class="pill warn">Waiting for your answer</span></p></div>`;
   const pill = d.decided_by === "agent"
     ? `<span class="pill ${d.reviewed ? "muted" : "warn"}">Decided by the agent${d.reviewed ? "" : ", not yet seen by you"}</span>`
     : '<span class="pill ok">Decided by you</span>';
   const quote = d.decided_by === "agent"
-    ? `<blockquote><p>"${esc(d.authority)}"</p><footer>Your sentence the agent relied on to decide.</footer></blockquote>`
-    : `<blockquote><p>"${esc(d.user_words)}"</p><footer>Your words.</footer></blockquote>`;
+    ? `<blockquote><p>"${say(d.authority)}"</p><footer>Your sentence the agent relied on to decide.</footer></blockquote>`
+    : `<blockquote><p>"${say(d.user_words)}"</p><footer>Your words.</footer></blockquote>`;
   return `      <div class="card">${head}
         <p>${pill} <span class="lbl">${showDate(d.decided_at)}</span></p>
-        <p><b>Chosen.</b> ${esc(d.chosen)}</p>
-        <p><b>Reason.</b> ${esc(d.reason)}</p>
+        <p><b>Chosen.</b> ${say(d.chosen)}</p>
+        <p><b>Reason.</b> ${say(d.reason)}</p>
         <p><b>Rejected.</b></p>
-        <ul>${d.rejected.map((r) => `<li><b>${esc(r.option)}:</b> ${esc(r.reason)}</li>`).join("")}</ul>
+        <ul>${d.rejected.map((r) => `<li><b>${say(r.option)}:</b> ${say(r.reason)}</li>`).join("")}</ul>
         ${quote}
       </div>`;
 }
 
 function historyRow(h) {
-  if (h.note) return `          <tr><td class="nowrap">${showDate(h.at)}</td><td>Progress note</td><td>${esc(h.note)}</td></tr>`;
+  if (h.note) return `          <tr><td class="nowrap">${showDate(h.at)}</td><td>Progress note</td><td>${say(h.note)}</td></tr>`;
   if (h.merged) return `          <tr><td class="nowrap">${showDate(h.at)}</td><td><span class="pill ok">Merged into ${esc(h.merged)}</span></td><td><b>Commit.</b> <code>${esc(h.commit.slice(0, 10))}</code></td></tr>`;
   const what = h.returned ? `Sent back to ${STATUS_LABEL[h.to]}` : h.from ? `${STATUS_LABEL[h.from]} to ${STATUS_LABEL[h.to]}` : `Recorded as ${STATUS_LABEL[h.to]}`;
-  const notes = [h.reason ? `<b>Reason.</b> ${esc(h.reason)}` : "", h.evidence ? `<b>Evidence.</b> ${esc(h.evidence)}` : "", h.commit ? `<b>Commit.</b> <code>${esc(h.commit.slice(0, 10))}</code>` : "", h.words ? `<b>Your words.</b> "${esc(h.words)}"` : ""].filter(Boolean).join("<br>");
+  const notes = [h.reason ? `<b>Reason.</b> ${say(h.reason)}` : "", h.evidence ? `<b>Evidence.</b> ${say(h.evidence)}` : "", h.commit ? `<b>Commit.</b> <code>${esc(h.commit.slice(0, 10))}</code>` : "", h.words ? `<b>Your words.</b> "${say(h.words)}"` : ""].filter(Boolean).join("<br>");
   return `          <tr><td class="nowrap">${showDate(h.at)}</td><td>${h.returned ? `<span class="pill danger">${what}</span>` : what}</td><td>${notes}</td></tr>`;
 }
 
 function ticketSections(t, followers) {
   const approval = !t.approved_by ? "<p>This ticket is still an idea: it has not been through a panel and you have not approved it.</p>"
     : t.approved_by === "agent"
-      ? `<blockquote><p>"${esc(t.authority)}"</p><footer>The agent opened this ticket, relying on your sentence above.</footer></blockquote>`
-      : `<blockquote><p>"${esc(t.user_words)}"</p><footer>Your approval.</footer></blockquote>`;
+      ? `<blockquote><p>"${say(t.authority)}"</p><footer>The agent opened this ticket, relying on your sentence above.</footer></blockquote>`
+      : `<blockquote><p>"${say(t.user_words)}"</p><footer>Your approval.</footer></blockquote>`;
   const links = [t.follows ? `Follows <a href="#${t.project}-${t.follows}">${t.project}-${t.follows}</a>.` : "",
     followers.length ? `Continued by ${followers.map((key) => `<a href="#${key}">${key}</a>`).join(", ")}.` : ""].filter(Boolean).join(" ");
   // A web address is clickable, and so is an absolute local path (as a file:/// link, which works when the board page itself
@@ -1489,32 +1511,32 @@ function ticketSections(t, followers) {
     : /^([A-Za-z]:[\\/]|\/)/.test(target) ? `<a href="${esc(fileUrl(target))}">${esc(target)}</a>` : `<code>${esc(target)}</code>`);
   // Sections that have nothing to show are left out, so the numbering is given once the list is known.
   const parts = [
-    ["summary", "Summary", `${links ? `      <p>${links}</p>\n` : ""}      <p>${esc(t.summary)}</p>
-${isText(t.body) ? `      <p>${esc(t.body)}</p>\n` : ""}      ${approval}`],
+    ["summary", "Summary", `${links ? `      <p>${links}</p>\n` : ""}      <p>${say(t.summary)}</p>
+${isText(t.body) ? `      <p>${say(t.body)}</p>\n` : ""}      ${approval}`],
     ["decisions", "Decisions", t.decisions?.length ? `      <div class="stack">
 ${t.decisions.map(decisionCard).join("\n")}
       </div>` : "      <p>No decisions recorded for this ticket yet.</p>"],
     ["done-when", "Done when", `${t.done_when?.length ? `      <ul>
-${t.done_when.map((item) => `        <li>${esc(item)}</li>`).join("\n")}
-      </ul>` : "      <p>Not set yet. The criteria are added when the idea is approved as work.</p>"}${isText(t.evidence) ? `\n      <div class="card"><h4>Evidence</h4><p>${esc(t.evidence)}</p><p class="lbl">${showDate(t.finished_at)}</p></div>` : ""}`],
+${t.done_when.map((item) => `        <li>${say(item)}</li>`).join("\n")}
+      </ul>` : "      <p>Not set yet. The criteria are added when the idea is approved as work.</p>"}${isText(t.evidence) ? `\n      <div class="card"><h4>Evidence</h4><p>${say(t.evidence)}</p><p class="lbl">${showDate(t.finished_at)}</p></div>` : ""}`],
     t.out_of_scope?.length ? ["out-of-scope", "Out of scope", `      <ul>
-${t.out_of_scope.map((item) => `        <li>${esc(item)}</li>`).join("\n")}
+${t.out_of_scope.map((item) => `        <li>${say(item)}</li>`).join("\n")}
       </ul>`] : null,
     t.unverified?.length ? ["unverified", "Not yet verified", `      <div class="stack">
-${t.unverified.map((u, index) => `      <div class="card"><h4>U${index + 1} · ${esc(u.claim)}</h4>
+${t.unverified.map((u, index) => `      <div class="card"><h4>U${index + 1} · ${say(u.claim)}</h4>
         ${isText(u.result)
-    ? `<p><span class="pill ok">Checked</span> <span class="lbl">${showDate(u.checked_at)}</span></p>\n        <p><b>Found.</b> ${esc(u.result)}</p>`
-    : `<p><span class="pill warn">Still a guess</span></p>\n        <p><b>How to check.</b> ${esc(u.check)}</p>`}
+    ? `<p><span class="pill ok">Checked</span> <span class="lbl">${showDate(u.checked_at)}</span></p>\n        <p><b>Found.</b> ${say(u.result)}</p>`
+    : `<p><span class="pill warn">Still a guess</span></p>\n        <p><b>How to check.</b> ${say(u.check)}</p>`}
       </div>`).join("\n")}
       </div>`] : null,
     ["sources", "Sources", t.sources?.length ? `      <div class="table-scroll"><table>
         <thead><tr><th>ID</th><th>Claim</th><th>Source</th><th>Status</th></tr></thead>
         <tbody>
-${t.sources.map((s, index) => `          <tr><td class="id">E${index + 1}</td><td>${esc(s.claim)}</td><td>${esc(s.source)}</td><td>${esc(s.status || "")}</td></tr>`).join("\n")}
+${t.sources.map((s, index) => `          <tr><td class="id">E${index + 1}</td><td>${say(s.claim)}</td><td>${esc(s.source)}</td><td>${s.status ? say(s.status) : ""}</td></tr>`).join("\n")}
         </tbody>
       </table></div>` : "      <p>No sources recorded yet.</p>"],
     t.links?.length ? ["links", "Links", `      <ul>
-${t.links.map((l) => `        <li><b>${esc(l.label)}:</b> ${linkTarget(l.target)}</li>`).join("\n")}
+${t.links.map((l) => `        <li><b>${say(l.label)}:</b> ${linkTarget(l.target)}</li>`).join("\n")}
       </ul>`] : null,
     ["history", "History", `      <div class="table-scroll"><table>
         <thead><tr><th>Date</th><th>Change</th><th>Notes</th></tr></thead>
@@ -1540,6 +1562,7 @@ const VIEW_SCRIPT = `<script id="view-script">
   var slot = function (name) { return document.querySelector('[data-slot="' + name + '"]'); };
   var boardShown = false;
   var first = true;
+  var lastTicket = null;
   function show() {
     var data = window.__board;
     if (!data) return;
@@ -1581,6 +1604,18 @@ const VIEW_SCRIPT = `<script id="view-script">
       }
     }
     if (!first) window.scrollTo(0, 0);
+    // A view change is not announced by itself: focus goes to the new view's starting point (not on first load or a reload).
+    if (onTicket) {
+      h1.setAttribute("tabindex", "-1");
+      if (!first) h1.focus({ preventScroll: true });
+      // Only a real ticket is remembered: the address can hold anything a person typed.
+      lastTicket = t ? key : null;
+    } else {
+      h1.removeAttribute("tabindex");
+      var back = lastTicket && document.querySelector('a.ticket[data-key="' + CSS.escape(lastTicket) + '"]');
+      if (!first && back && !back.hidden) back.focus();
+      lastTicket = null;
+    }
     first = false;
     if (window.__afterRender) window.__afterRender();
   }
@@ -1676,7 +1711,7 @@ const DOC_ASSETS = path.join(HERE, "..", "..", "meta-prd", "assets");
 function ticketView(t, followers) {
   return {
     tab: `${t.key} ${esc(t.title)}`,
-    title: esc(t.title),
+    title: say(t.title),
     eyebrow: `Ticket ${t.key} · ${esc(t.group)} / ${esc(t.name)} · ${STATUS_LABEL[t.status]}`,
     meta: [t.type ? `<li><b>Type</b> ${esc(t.type)}</li>` : "", t.branch ? `<li><b>Branch</b> <code>${esc(t.branch)}</code></li>` : "",
       ...mergedInto(t).map((branch) => `<li><b>Merged into</b> <code>${esc(branch)}</code></li>`),
