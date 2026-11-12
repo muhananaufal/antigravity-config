@@ -311,7 +311,8 @@ let idIdea = null, idNext = null;
     expect("report: the page has no footer line", !/<footer class="doc"/.test(shell) && !/Generated \d/.test(bodyOf(shell)));
     expect("report: ticket header shows its key, the type, and when it was created and updated", view.eyebrow.startsWith(`Ticket ${id} · kantor / hris-demo`) && /<b>Type<\/b> feature/.test(view.meta) && /<b>Created<\/b> 10 Nov 2026/.test(view.meta) && /<b>Updated<\/b> 14 Nov 2026/.test(view.meta));
     expect("report: a progress note appears in the ticket history", /Progress note/.test(data.tickets[idNext].body) && /Migrasi kolom batas sudah ditulis/.test(data.tickets[idNext].body));
-    expect("report: the page has a way back to the board, and a ticket links on to its follow-up", /<p class="appbar" data-slot="appbar" hidden><a href="#board">/.test(shell) && detail.includes(`href="#${idNext}"`));
+    expect("report: no back link above a ticket, and a ticket still links on to its follow-up", !/class="appbar"/.test(shell) && detail.includes(`href="#${idNext}"`));
+    expect("report: the board page is titled Aetheris Board", /<title>Aetheris Board<\/title>/.test(shell) && /<h1>Aetheris Board<\/h1>/.test(shell));
     expect("report: owner's words are escaped, not interpreted", detail.includes("&lt;b&gt;ya&lt;/b&gt;") && !detail.includes("<b>ya</b>"));
     expect("report: shows who decided", /Decided by you/.test(detail) && /Decided by the agent/.test(detail));
     expect("report: no sidebar, no cover text, theme switch inside the header, ticket slots empty until a ticket is open",
@@ -458,7 +459,7 @@ let idIdea = null, idNext = null;
   expect("lang: the tool's own labels stay unmarked", view.body.includes("<footer>Your words.</footer>") && view.body.includes('<b>Chosen.</b> <span lang="id">'));
   expect("status: the filter row carries a visually hidden status region", data.filters.includes('<p class="sr-only" role="status" data-board-status></p>'), data.filters.slice(0, 200));
   expect("menu: the page carries one command menu dialog outside the board and ticket sections", (shell.match(/<dialog class="palette" data-palette /g) || []).length === 1 && shell.indexOf("data-palette ") > shell.lastIndexOf("</section>"));
-  expect("menu: the page has one floating Commands button announcing Ctrl+/, with room for the active filter count", (shell.match(/<button class="fab" type="button" data-palette-open aria-keyshortcuts="Control\+\/"><span>Commands<\/span> <kbd>Ctrl \/<\/kbd><span class="fab-count" data-filter-count hidden><\/span><\/button>/g) || []).length === 1);
+  expect("menu: the page has one round button holding only /, named Command menu (Ctrl /)", (shell.match(/<button class="fab" type="button" data-palette-open aria-keyshortcuts="Control\+\/" aria-label="Command menu \(Ctrl \/\)">\/<\/button>/g) || []).length === 1);
   expect("menu: the filter row itself carries no Commands button", !data.filters.includes("data-palette-open"), data.filters.slice(-400));
   expect("theme: Light and Dark state they are not chosen",/data-theme-set="light" aria-pressed="false"/.test(shell) && /data-theme-set="dark" aria-pressed="false"/.test(shell));
 }

@@ -131,12 +131,13 @@ try {
   // The old filter row stays in the page as the filter engine the menu drives, but nothing of it is on screen.
   const fabBox = `(() => { const b = document.querySelector(".fab"); if (!b) return null; const r = b.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), w: Math.round(r.width), h: Math.round(r.height), pos: getComputedStyle(b).position, name: b.innerText.replace(/\\s+/g, " ").trim() }; })()`;
   const headNow = () => browser.evaluate(`(() => { const shown = (el) => el.getClientRects().length > 0; return { controls: [...document.querySelectorAll("header.doc button, header.doc input, .filters button, .filters input")].filter(shown).length, title: document.querySelector("header.doc h1").textContent.trim() }; })()`);
-  report("the board header shows only the title; no filter, sort or theme control is on screen", (await headNow()).controls === 0 && (await headNow()).title === "Board", await headNow());
+  report("the board header shows only the title; no filter, sort or theme control is on screen", (await headNow()).controls === 0 && (await headNow()).title === "Aetheris Board" && (await browser.evaluate("document.title")) === "Aetheris Board", await headNow());
   const wideFab = await browser.evaluate(fabBox);
-  report("a floating Commands button sits at the bottom right", Boolean(wideFab) && wideFab.pos === "fixed" && wideFab.right >= 8 && wideFab.right <= 32 && wideFab.bottom >= 8 && wideFab.bottom <= 32 && wideFab.h >= 44 && /^Commands Ctrl \/$/.test(wideFab.name), wideFab);
-  // The key hint inherits the button colour; the shared kbd style gives it a white background (seen 2026-11-12: white on white).
-  const kbdRatio = await contrast(`getComputedStyle(document.querySelector(".fab kbd")).color`, `(() => { const k = getComputedStyle(document.querySelector(".fab kbd")).backgroundColor; return /rgba\(0, 0, 0, 0\)|transparent/.test(k) ? getComputedStyle(document.querySelector(".fab")).backgroundColor : k; })()`);
-  report("the key hint on the Commands button reads at 4.5:1 or more", kbdRatio >= 4.5, kbdRatio);
+  report("a floating Commands button sits at the bottom right", Boolean(wideFab) && wideFab.pos === "fixed" && wideFab.right >= 8 && wideFab.right <= 32 && wideFab.bottom >= 8 && wideFab.bottom <= 32 && wideFab.h >= 44 && wideFab.name === "/" && wideFab.w === wideFab.h, wideFab);
+  // The button is a circle holding only "/" (owner, 2026-11-12); its name still says what it opens and which keys do it.
+  const slashRatio = await contrast(`getComputedStyle(document.querySelector(".fab")).color`, `getComputedStyle(document.querySelector(".fab")).backgroundColor`);
+  const round = await browser.evaluate(`(() => { const b = document.querySelector(".fab"); const r = b.getBoundingClientRect(); return { circle: Math.abs(r.width - r.height) < 1 && parseFloat(getComputedStyle(b).borderTopLeftRadius) >= r.width / 2 - 1, name: b.getAttribute("aria-label") || "" }; })()`);
+  report("the button is a circle, its / reads at 4.5:1 or more, and its name says Command menu and Ctrl /", round.circle && slashRatio >= 4.5 && round.name === "Command menu (Ctrl /)", { slashRatio, ...round });
   // WCAG 2.2 4.1.2: each theme button states whether it is chosen, from the first load.
   report("every theme button carries aria-pressed from the first load", (await browser.evaluate(`[...document.querySelectorAll("[data-theme-set]")].map((b) => b.getAttribute("aria-pressed")).join(",")`)) === "false,false,true");
   // WCAG 2.2 4.1.3: a changed title filter announces how many tickets are shown (here driven through the filter engine).
@@ -145,6 +146,11 @@ try {
   report("a title filter announces the number of tickets shown through a status region", announced.role === "status" && announced.text === "2 tickets shown" && announced.hiddenVisually, announced);
   await typeInto("[data-title-search]", "");
   report("clearing the title filter announces the full count again", (await browser.evaluate(`((document.querySelector("[data-board-status]") || {}).textContent || "").trim()`)) === "3 tickets shown");
+  // A filter that leaves no card at all must not push the board down the screen (owner's screenshot, 2026-11-12).
+  await typeInto("[data-title-search]", "zzzz-nothing-matches");
+  const emptyBoard = await browser.evaluate(`(() => { const h = document.querySelector("header.doc").getBoundingClientRect(); const b = document.querySelector(".board").getBoundingClientRect(); return { gapUnderHeader: Math.round(b.top - h.bottom), gapBelow: Math.round(innerHeight - b.bottom), shown: document.querySelectorAll("a.ticket:not([hidden])").length }; })()`);
+  report("with no card shown, the board still starts right under the header and reaches the bottom", emptyBoard.shown === 0 && emptyBoard.gapUnderHeader >= 0 && emptyBoard.gapUnderHeader <= 24 && emptyBoard.gapBelow >= 0 && emptyBoard.gapBelow <= 24, emptyBoard);
+  await typeInto("[data-title-search]", "");
   report("the Filters and Board headings take no room", await browser.evaluate(`[...document.querySelectorAll("section.bare > h2")].every((h) => h.getBoundingClientRect().width <= 1)`));
 
   // Project and sort are chosen in the command menu (checked further down); the browser's own select is never used.
@@ -233,7 +239,7 @@ try {
   report("on a phone the columns sit side by side and the board scrolls sideways, the page does not", layout.sameRow && layout.scrolls && layout.pageWide, layout);
   report("on a phone the board header also shows only the title", (await headNow()).controls === 0, await headNow());
   const phoneFab = await browser.evaluate(fabBox);
-  report("on a phone the Commands button stays at the bottom right, inside the screen, without the key hint", Boolean(phoneFab) && phoneFab.right >= 8 && phoneFab.right <= 32 && phoneFab.bottom >= 8 && phoneFab.bottom <= 32 && phoneFab.h >= 44 && /^Commands( \d+ active)?$/.test(phoneFab.name), phoneFab);
+  report("on a phone the Commands button stays at the bottom right, inside the screen, without the key hint", Boolean(phoneFab) && phoneFab.right >= 8 && phoneFab.right <= 32 && phoneFab.bottom >= 8 && phoneFab.bottom <= 32 && phoneFab.h >= 44 && phoneFab.name === "/", phoneFab);
   const phoneFill = await browser.evaluate(`(() => { const board = document.querySelector(".board").getBoundingClientRect(); return { pageFits: document.documentElement.scrollHeight <= innerHeight + 1, gapBelow: Math.round(innerHeight - board.bottom) }; })()`);
   report("on a phone the page does not scroll either, and the board reaches the bottom", phoneFill.pageFits && phoneFill.gapBelow >= 0 && phoneFill.gapBelow <= 24, phoneFill);
   await shot("board-390");
@@ -328,7 +334,8 @@ try {
   await sleep(200);
   const ticketEnd = await browser.evaluate(`(() => { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); const f = document.querySelector(".fab"); const last = [...document.querySelectorAll("#ticket section")].pop(); if (!f || !last) return null; return { lastBottom: Math.round(last.getBoundingClientRect().bottom), fabTop: Math.round(f.getBoundingClientRect().top), scrolls: document.documentElement.scrollHeight > innerHeight }; })()`);
   report("scrolled to the end of a ticket, its last section ends above the Commands button", Boolean(ticketEnd) && ticketEnd.scrolls && ticketEnd.lastBottom <= ticketEnd.fabTop, ticketEnd);
-  await browser.evaluate(`window.scrollTo(0, 0)`);
+  // Instant, not the page's smooth scrolling: a smooth scroll here left the next call unanswered in about one run in five.
+  await browser.evaluate(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
   await browser.viewport(1280, 900);
   await sleep(200);
   const ticketHead = await browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector("header.doc")); return { border: s.borderTopWidth, display: s.display, padding: s.paddingTop }; })()`);
@@ -339,7 +346,8 @@ try {
   await sleep(100);
   report("opening a ticket moves focus to its title", await browser.evaluate(`document.activeElement === document.querySelector("header.doc h1")`), await browser.evaluate(`document.activeElement.tagName`));
   report("the ticket's own words are marked as Indonesian, the page stays English", await browser.evaluate(`document.documentElement.lang === "en" && Boolean(document.querySelector("header.doc h1 [lang=id]")) && Boolean(document.querySelector("#summary [lang=id]")) && !document.querySelector("#summary footer [lang=id]")`));
-  await browser.evaluate(`document.querySelector("[data-slot=appbar] a").click()`);
+  report("a ticket page has no back link above its header", await browser.evaluate(`!document.querySelector(".appbar") && ![...document.querySelectorAll("a")].some((a) => a.getClientRects().length && /Back to the board/.test(a.textContent))`));
+  await browser.evaluate(`location.hash = "#board"`);
   await drawn(`document.body.classList.contains("view-board")`);
   await sleep(100);
   report("going back to the board puts focus on the card of the ticket just read", await browser.evaluate(`document.activeElement.getAttribute("data-key")`) === "work-beta-1", await browser.evaluate(`document.activeElement.getAttribute("data-key") || document.activeElement.tagName`));
@@ -365,6 +373,7 @@ try {
   const menuOpen = () => browser.evaluate(`Boolean(document.querySelector("dialog[data-palette]") && document.querySelector("dialog[data-palette]").open)`);
   const menuLabels = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => (o.querySelector("[data-label]") || o).textContent.trim())`);
   const menuHeading = () => browser.evaluate(`(() => { const h = document.querySelector("[data-palette-heading]"); return h && !h.hidden ? h.textContent.trim() : ""; })()`);
+  const marks = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => (o.querySelector("[data-label]") || o).textContent.trim() + ":" + [o.querySelector("[data-current]") ? "current" : "", o.querySelector("[data-default]") ? "default" : ""].filter(Boolean).join(",")).join("|")`);
   const fabName = () => browser.evaluate(`(() => { const b = document.querySelector(".fab"); return b ? b.innerText.replace(/\\s+/g, " ").trim() : ""; })()`);
   const SHOW_ALL = ["Project: All projects", "Date: Any date", "Sort: Updated", "Order: descending", "Theme: System"];
   await browser.viewport(1280, 900);
@@ -412,7 +421,7 @@ try {
   await down();
   await enter();
   report("choosing a project filters the board and closes the menu", !(await menuOpen()) && (await visible()) === "work-beta-1", await visible());
-  report("the Commands button counts one active filter", (await fabName()) === "Commands Ctrl / 1 active", await fabName());
+  report("the round button shows only / even with a filter active", (await fabName()) === "/", await fabName());
   await ctrlSlash();
   report("the menu shows the chosen project", ((await menuLabels())[0] || "") === "Project: work / beta", await menuLabels());
 
@@ -420,14 +429,14 @@ try {
   await typeInto("[data-palette-input]", "Excel");
   report("typing offers the text as a title filter", ((await menuLabels())[0] || "") === 'Show titles containing "Excel"', await menuLabels());
   await enter();
-  report("Enter applies the title filter", !(await menuOpen()) && (await visible()) === "work-beta-1" && (await fabName()) === "Commands Ctrl / 2 active", { visible: await visible(), fab: await fabName() });
+  report("Enter applies the title filter", !(await menuOpen()) && (await visible()) === "work-beta-1" , { visible: await visible() });
   await ctrlSlash();
   report("an active title filter is listed with a way to clear it", (await menuLabels()).includes('Clear the title filter "Excel"'), await menuLabels());
   await typeInto("[data-palette-input]", "clear the title");
   await enter();
-  report("clearing it drops the count back to one", (await fabName()) === "Commands Ctrl / 1 active", await fabName());
+  report("clearing the title filter keeps the project filter", (await visible()) === "work-beta-1" && !(await browser.evaluate(`window.__boardFilters.read().title`)), await visible());
   await browser.evaluate(`window.__boardFilters?.setProject("")`);
-  report("with no filter the Commands button shows no count", (await fabName()) === "Commands Ctrl /", await fabName());
+
 
   // Sort and order.
   await ctrlSlash();
@@ -435,14 +444,24 @@ try {
   report("typing sort finds the sort setting", ((await menuLabels())[0] || "") === "Sort: Updated", await menuLabels());
   await enter();
   report("the sort list holds the four fields", (await menuHeading()) === "Sort by" && JSON.stringify(await menuLabels()) === JSON.stringify(["Updated", "Created", "Title", "Ticket number"]), await menuLabels());
+  report("in the sort list Updated is marked both current and default", (await marks()) === "Updated:current,default|Created:|Title:|Ticket number:", await marks());
   await down();
   await down();
   await enter();
   report("choosing Title sorts the board by title, still descending", (await ready()) === "1,3", await ready());
   await ctrlSlash();
+  await typeInto("[data-palette-input]", "sort");
+  await enter();
+  report("after choosing Title, the sort list marks Title current and Updated still default", (await marks()) === "Updated:default|Created:|Title:current|Ticket number:", await marks());
+  await escape();
+  await escape();
+  await ctrlSlash();
   await typeInto("[data-palette-input]", "order");
   await enter();
-  report("the order setting flips the direction", (await ready()) === "3,1", await ready());
+  report("the order setting opens its own list, Descending current and default", (await menuHeading()) === "Order" && (await marks()) === "Descending:current,default|Ascending:", await marks());
+  await down();
+  await enter();
+  report("choosing Ascending flips the order", (await ready()) === "3,1", await ready());
   await browser.evaluate(`window.__boardFilters?.setSort("updated"); window.__boardFilters?.setDir("desc"); true`);
 
   // Date: the range dialog opens from the menu, and closing it hands the focus to the Commands button.
@@ -451,15 +470,30 @@ try {
   await enter();
   report("the date setting opens the date range dialog in place of the menu", !(await menuOpen()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
   await click("[data-range-cancel]");
-  await sleep(100);
-  report("closing the date dialog puts focus on the Commands button", await browser.evaluate(`document.activeElement === document.querySelector(".fab")`), await browser.evaluate(`document.activeElement.tagName + "." + document.activeElement.className`));
+  await sleep(150);
+  report("Cancel on the date dialog goes back to the command menu, focus in its input", (await menuOpen()) && !(await browser.evaluate(`document.querySelector("dialog[data-range]").open`)) && (await browser.evaluate(`document.activeElement === document.querySelector("[data-palette-input]")`)) && JSON.stringify(await menuLabels()) === JSON.stringify(SHOW_ALL), await menuLabels());
+  await typeInto("[data-palette-input]", "date");
+  await enter();
+  await escape();
+  await sleep(150);
+  report("Escape on the date dialog also goes back to the command menu", (await menuOpen()) && !(await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
+  await escape();
+  report("and the next Escape closes the menu", !(await menuOpen()));
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "date");
+  await enter();
+  await click('[data-range-preset="last30"]');
+  await click("[data-range-apply]");
+  await sleep(150);
+  report("Apply on the date dialog applies the range and closes everything", !(await menuOpen()) && !(await browser.evaluate(`document.querySelector("dialog[data-range]").open`)) && (await browser.evaluate(`window.__boardFilters ? window.__boardFilters.read().from : ""`)) !== "");
+  await browser.evaluate(`window.__boardFilters?.clearDates(); true`);
 
   // Theme.
   await ctrlSlash();
   await typeInto("[data-palette-input]", "theme");
   report("typing theme finds the theme setting", ((await menuLabels())[0] || "") === "Theme: System", await menuLabels());
   await enter();
-  report("the theme list holds three themes", (await menuHeading()) === "Theme" && JSON.stringify(await menuLabels()) === JSON.stringify(["Light", "Dark", "System"]), await menuLabels());
+  report("the theme list holds three themes, System current and default", (await menuHeading()) === "Theme" && (await marks()) === "Light:|Dark:|System:current,default", await marks());
   await down();
   await enter();
   report("choosing Dark sets the dark theme and closes the menu", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "dark" && !(await menuOpen()));
@@ -561,7 +595,11 @@ try {
   await sleep(7000);
   report("it does not reload under an open dialog", (await samePage()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
   await click("[data-range-cancel]");
-  report("it catches up once the dialog is closed", await until(async () => !(await samePage()), 12));
+  // Cancel goes back to the command menu (owner, 2026-11-12), which is a dialog too: the page still waits.
+  await sleep(4000);
+  report("it keeps waiting while the command menu that Cancel returned to is open", (await samePage()) && (await menuOpen()));
+  await escape();
+  report("it catches up once the dialogs are closed", await until(async () => !(await samePage()), 12));
   await drawn("Boolean(document.querySelector('.board'))");
   await click('[data-board-filter=""]');
 
