@@ -2,7 +2,11 @@
 // Renders a document in a real headless browser and writes readable screenshots:
 // light and dark at desktop width, light and dark at phone width, each cut into viewport-high slices.
 //
-//   node doc-render.mjs <file.html> [--out <dir>] [--only light|dark] [--width 1280,390]
+//   node doc-render.mjs <file.html> [--out <dir>] [--only light|dark] [--width 1280,390] [--from <slice>] [--no-webfonts]
+//
+// --from starts at that slice number, so the end of a page taller than the 40-slice cap can be rendered.
+// External stylesheets (web fonts) that do not answer within a few seconds are blocked so the page can still
+// load with fallback fonts, and the report names them; --no-webfonts blocks every external stylesheet.
 //
 // Prints one line per combination with overflow and script-error findings, then the image paths.
 // Exit 0 = rendered without findings, 1 = a finding (horizontal overflow, script error, diagram stuck),
@@ -12,13 +16,14 @@ import path from "node:path";
 import { launch, findBrowser, sleep } from "./lib/browser.mjs";
 
 const args = process.argv.slice(2);
-const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--out" && args[args.indexOf(a) - 1] !== "--only" && args[args.indexOf(a) - 1] !== "--width");
+const VALUE_OPTIONS = ["--out", "--only", "--width", "--from"];
+const file = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTIONS.includes(args[i - 1]));
 function option(name, fallback) {
   const index = args.indexOf(name);
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 }
 if (!file) {
-  console.error("usage: doc-render.mjs <file.html> [--out <dir>] [--only light|dark] [--width 1280,390]");
+  console.error("usage: doc-render.mjs <file.html> [--out <dir>] [--only light|dark] [--width 1280,390] [--from <slice>] [--no-webfonts]");
   process.exit(2);
 }
 const target = path.resolve(file);
@@ -37,6 +42,23 @@ const schemes = option("--only", "") ? [option("--only")] : ["light", "dark"];
 const widths = option("--width", "1280,390").split(",").map((w) => Number(w.trim())).filter((w) => w >= 200);
 const SLICE = 1400;
 const MAX_SLICES = 40;
+const fromSlice = Math.max(1, Number.parseInt(option("--from", "1"), 10) || 1);
+
+// Seen on 2026-11-11: fonts.googleapis.com stopped answering and every render ended with "page did not finish
+// loading", because a blocking stylesheet keeps the document from completing. Probe each external stylesheet first.
+const stylesheets = [...fs.readFileSync(target, "utf8").matchAll(/<link\b[^>]*\brel=["']?stylesheet["']?[^>]*>/gi)]
+  .map((m) => (m[0].match(/\bhref=["']?(https?:\/\/[^"'\s>]+)/i) || [])[1]).filter(Boolean);
+async function answers(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+const blocked = args.includes("--no-webfonts")
+  ? [...new Set(stylesheets.map((u) => new URL(u).host)), "fonts.gstatic.com"]
+  : [...new Set((await Promise.all(stylesheets.map(async (u) => ((await answers(u)) ? null : new URL(u).host)))).filter(Boolean))];
 
 fs.mkdirSync(outDir, { recursive: true });
 for (const old of fs.readdirSync(outDir)) {
@@ -47,6 +69,11 @@ let findings = 0;
 const written = [];
 const browser = await launch();
 try {
+  if (blocked.length) {
+    await browser.send("Network.enable");
+    await browser.send("Network.setBlockedURLs", { urls: blocked.map((host) => `*://${host}/*`) });
+    console.log(`external stylesheets not loaded (${args.includes("--no-webfonts") ? "--no-webfonts" : "no answer"}): ${blocked.join(", ")}; fallback fonts are shown`);
+  }
   for (const scheme of schemes) {
     for (const width of widths) {
       await browser.colorScheme(scheme);
@@ -71,9 +98,13 @@ try {
       if (diagrams.includes("pending")) { findings++; notes.push("a diagram never finished"); }
       if (diagrams.includes("failed")) notes.push("diagram shown as source text (library not loaded)");
 
-      const slices = Math.min(MAX_SLICES, Math.ceil(info.height / SLICE));
-      if (Math.ceil(info.height / SLICE) > MAX_SLICES) notes.push(`page is ${info.height}px tall; only the first ${MAX_SLICES} slices were written`);
-      for (let i = 0; i < slices; i++) {
+      const total = Math.ceil(info.height / SLICE);
+      const first = Math.min(fromSlice, total) - 1;
+      const last = Math.min(total, first + MAX_SLICES);
+      const slices = last - first;
+      if (last < total) notes.push(`page is ${info.height}px tall (${total} slices); slices ${first + 1}-${last} were written, run again with --from ${last + 1} for the rest`);
+      else if (first > 0) notes.push(`slices ${first + 1}-${last} of ${total} were written`);
+      for (let i = first; i < last; i++) {
         const y = i * SLICE;
         const height = Math.min(SLICE, info.height - y);
         const name = `${baseName}-${scheme}-${width}-${String(i + 1).padStart(2, "0")}.png`;
