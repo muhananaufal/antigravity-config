@@ -76,9 +76,10 @@ try {
   const openTicket = async (dir, key) => { await browser.open(path.join(dir, "index.html")); await drawn("Boolean(window.__board)"); await browser.evaluate(`location.hash = ${JSON.stringify("#" + key)}`); await drawn(`document.body.classList.contains("view-ticket")`); };
   await openBoard(path.join(site, "index.html"));
   const visible = () => browser.evaluate(`[...document.querySelectorAll("a.ticket")].filter((a) => !a.hidden).map((a) => a.querySelector("h4").textContent.split(" · ")[0]).sort().join(",")`);
-  const click = (selector) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  // A missing element is not an error here: each check judges what happened afterwards, so it fails visibly instead.
+  const click = (selector) => browser.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (el) el.click(); })()`);
   const key = (name) => browser.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }))`);
-  const typeInto = (selector, text) => browser.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const typeInto = (selector, text) => browser.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}); if (!box) return; box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   // WCAG checks: a contrast ratio from any CSS colour (through a 1x1 canvas), and a real Tab press that moves focus.
   const contrast = (fg, bg) => browser.evaluate(`(() => { const cv = document.createElement("canvas"); cv.width = cv.height = 1; const cx = cv.getContext("2d", { willReadFrequently: true });
     const L = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0); };
@@ -343,6 +344,70 @@ try {
   await browser.evaluate(`location.hash = "#board"`);
   report("a hand-typed address with a quote does not break going back to the board", (await drawn(`document.body.classList.contains("view-board")`)) && browser.pageErrors.length === errorsBefore, browser.pageErrors.slice(errorsBefore));
   await shot("ticket-1280");
+
+  // The command menu (gemini-config-19). Ctrl+/ opens it: Chrome keeps Ctrl+K for its address bar even when the page has focus.
+  // No shortcut is a single printable key, so WCAG 2.2 2.1.4 does not apply. Keys are real key presses, not synthetic events.
+  const press = async (key, code, vk, modifiers = 0, text) => {
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers });
+    await sleep(80);
+  };
+  const ctrlSlash = () => press("/", "Slash", 191, 2);
+  const escape = () => press("Escape", "Escape", 27);
+  const menuOpen = () => browser.evaluate(`Boolean(document.querySelector("dialog[data-palette]") && document.querySelector("dialog[data-palette]").open)`);
+  const menuLabels = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => o.textContent.trim())`);
+  await browser.viewport(1280, 900);
+  await openBoard(path.join(site, "index.html"));
+  await browser.evaluate(`document.activeElement && document.activeElement.blur(); true`);
+  await ctrlSlash();
+  report("Ctrl+/ opens the command menu with its input focused", (await menuOpen()) && (await browser.evaluate(`document.activeElement === document.querySelector("[data-palette-input]")`)));
+  await escape();
+  report("Escape closes the command menu", !(await menuOpen()));
+  await browser.evaluate(`document.querySelector("[data-title-search]").focus()`);
+  await ctrlSlash();
+  report("Ctrl+/ also opens it while the cursor is in the search box", await menuOpen());
+  await escape();
+  report("closing the menu puts focus back where it was", await browser.evaluate(`document.activeElement === document.querySelector("[data-title-search]")`));
+  await browser.evaluate(`document.activeElement.blur(); true`);
+  await press("/", "Slash", 191, 0, "/");
+  report("a plain / opens nothing", !(await menuOpen()));
+  report("Ctrl+P is left to the browser", await browser.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true }))`));
+
+  await ctrlSlash();
+  report("an empty menu lists the board commands", JSON.stringify(await menuLabels()) === JSON.stringify(["Search by title", "Choose a project", "Date range", "Sort by", "Reverse the sort order", "Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
+  const chosen = await browser.evaluate(`(() => { const o = document.querySelector("[data-palette-list] [aria-selected=true]"); if (!o) return null; const s = getComputedStyle(o); return { fg: s.color, bg: s.backgroundColor }; })()`);
+  const chosenRatio = chosen ? await contrast(JSON.stringify(chosen.fg), JSON.stringify(chosen.bg)) : 0;
+  report("the chosen option reads at 4.5:1 or more", chosenRatio >= 4.5, chosenRatio);
+  await typeInto("[data-palette-input]", "theme");
+  report("typing narrows the list", JSON.stringify(await menuLabels()) === JSON.stringify(["Theme: Light", "Theme: Dark", "Theme: System"]), await menuLabels());
+  await press("ArrowDown", "ArrowDown", 40);
+  await press("Enter", "Enter", 13, 0, "\r");
+  report("arrow and Enter run the chosen command and close the menu", (await browser.evaluate(`document.documentElement.getAttribute("data-theme")`)) === "dark" && !(await menuOpen()));
+  await click('[data-theme-set="system"]');
+
+  await ctrlSlash();
+  await typeInto("[data-palette-input]", "beta-1");
+  report("typing a ticket key lists the ticket, with its title marked Indonesian", /^work-beta-1 · Excel import for employees$/.test((await menuLabels())[0] || "") && (await browser.evaluate(`Boolean(document.querySelector("[data-palette-list] [role=option] [lang=id]"))`)), await menuLabels());
+  await press("Enter", "Enter", 13, 0, "\r");
+  await drawn(`document.body.classList.contains("view-ticket")`);
+  report("Enter on a ticket opens it", (await browser.evaluate(`location.hash`)) === "#work-beta-1");
+
+  await ctrlSlash();
+  report("on a ticket page the menu offers the way back first", ((await menuLabels())[0] || "") === "Back to the board", await menuLabels());
+  await escape();
+  report("the first Escape only closes the menu", !(await menuOpen()) && (await browser.evaluate(`location.hash`)) === "#work-beta-1");
+  await escape();
+  await drawn(`document.body.classList.contains("view-board")`);
+  report("Escape on a ticket page with nothing open goes back to the board", await browser.evaluate(`document.body.classList.contains("view-board")`));
+
+  report("the filter row has a Commands button that names Ctrl /", /Commands\s*Ctrl \//.test(await browser.evaluate(`(document.querySelector("[data-palette-open]") || {}).textContent || ""`)) && (await browser.evaluate(`(document.querySelector("[data-palette-open]") || {}).getAttribute?.("aria-keyshortcuts")`)) === "Control+/");
+  await click("[data-palette-open]");
+  report("the Commands button opens the menu too", await menuOpen());
+  await escape();
+  await click("[data-range-open]");
+  await ctrlSlash();
+  report("Ctrl+/ does nothing while the date dialog is open", !(await menuOpen()) && (await browser.evaluate(`document.querySelector("dialog[data-range]").open`)));
+  await click("[data-range-cancel]");
 
   // An open page follows the data by itself: no server, no manual reload.
   // A flag set on the page disappears when the page reloads, which is how a reload is told apart from no reload.
