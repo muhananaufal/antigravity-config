@@ -310,9 +310,9 @@ let idIdea = null, idNext = null;
       && detail.includes("sengaja panjang dan lengkap") && detail.includes("ReimburseService.php:14") && /Sent back to In progress/.test(detail));
     expect("report: the page has no footer line", !/<footer class="doc"/.test(shell) && !/Generated \d/.test(bodyOf(shell)));
     expect("report: ticket header shows its key, the type, and when it was created and updated", view.eyebrow.startsWith(`Ticket ${id} · kantor / hris-demo`) && /<b>Type<\/b> feature/.test(view.meta) && /<b>Created<\/b> 10 Nov 2026/.test(view.meta) && /<b>Updated<\/b> 14 Nov 2026/.test(view.meta));
-    // Aether Board serves the board at /board/ and the terminal at /; the link stays hidden unless the page says so.
-    expect("report: ticket meta carries a hidden Open in terminal link to /?ticket=<key>",
-      new RegExp(`<li data-terminal hidden><b>Terminal</b> <a href="/\\?ticket=${id}">Open in terminal</a></li>`).test(view.meta), view.meta);
+    // Aether Board serves the board at /board/ and the terminal at /; its entry lives in the command menu (projects-personal-5).
+    expect("report: the ticket info row carries no terminal link; the command menu offers it instead",
+      !/data-terminal|\?ticket=/.test(view.meta) && /New claude for this ticket/.test(shell) && /Return to terminal/.test(shell), view.meta);
     expect("report: the page carries the terminal-mark script, which asks /api/windows only when served at /board/",
       /<script id="terminal-script">[^]*\/api\/windows[^]*<\/script>/.test(shell) && /<script id="terminal-script">[^]*"\/board\/"[^]*<\/script>/.test(shell));
     expect("report: a progress note appears in the ticket history", /Progress note/.test(data.tickets[idNext].body) && /Migrasi kolom batas sudah ditulis/.test(data.tickets[idNext].body));

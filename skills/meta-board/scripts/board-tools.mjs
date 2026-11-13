@@ -1661,9 +1661,6 @@ const VIEW_SCRIPT = `<script id="view-script">
         h1.innerHTML = t.title;
         slot("eyebrow").innerHTML = t.eyebrow;
         slot("meta").innerHTML = t.meta;
-        // Only Aether Board serves the board over http at /board/; opened from disk, "/" is not the terminal.
-        var terminal = slot("meta").querySelector("[data-terminal]");
-        if (terminal) terminal.hidden = !(/^https?:$/.test(location.protocol) && location.pathname.indexOf("/board/") === 0);
         slot("ticket").innerHTML = t.body;
         document.title = t.tab;
       } else {
@@ -1709,11 +1706,14 @@ const VIEW_SCRIPT = `<script id="view-script">
 
 // Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and lists its psmux windows at
 // /api/windows. Every few seconds the page asks for that list and marks the tickets whose key names a window: a pill
-// on the card, a note on the ticket page. Opened from disk, or served anywhere else, the script does nothing.
+// on the card and in the ticket's info row. It also tells the command menu the terminal is there, so a ticket's menu
+// offers "New claude for this ticket" or "Return to terminal" (projects-personal-5). Opened from disk, or served
+// anywhere else, the script does nothing.
 const TERMINAL_SCRIPT = `<script id="terminal-script">
 (function () {
   if (!/^https?:$/.test(location.protocol) || location.pathname.indexOf("/board/") !== 0) return;
   var open = {};
+  window.__aetherTerminal = { has: function (key) { return Boolean(open[key]); } };
   function mark(text) {
     var pill = document.createElement("span");
     pill.className = "pill ok";
@@ -1729,12 +1729,12 @@ const TERMINAL_SCRIPT = `<script id="terminal-script">
       if (has && !shown && pills) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(mark("Terminal open")); }
       else if (!has && shown) shown.remove();
     });
-    var row = document.querySelector('[data-slot="meta"] [data-terminal]');
-    if (row) {
-      var has = Boolean(open[decodeURIComponent(location.hash.slice(1))]);
-      var shown = row.querySelector("[data-terminal-mark]");
-      if (has && !shown) { row.appendChild(document.createTextNode(" ")); row.appendChild(mark("open now")); }
-      else if (!has && shown) shown.remove();
+    var meta = document.querySelector('[data-slot="meta"]');
+    if (meta && !meta.hidden) {
+      var hasTab = Boolean(open[decodeURIComponent(location.hash.slice(1))]);
+      var shownTab = meta.querySelector("[data-terminal-mark]");
+      if (hasTab && !shownTab) { var row = document.createElement("li"); row.appendChild(mark("Terminal open")); meta.appendChild(row); }
+      else if (!hasTab && shownTab) shownTab.parentNode.remove();
     }
   }
   function poll() {
@@ -1831,6 +1831,13 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     var out = [];
     var f = filters();
     if (onTicket()) out.push({ label: "Back to the board", words: "kembali papan balik", run: function () { location.hash = "#board"; } });
+    // Only when Aether Board serves the board (terminal-script sets __aetherTerminal): its terminal page at /?ticket=<key>
+    // asks before opening, then opens or returns to the ticket's tab (projects-personal-5).
+    if (onTicket() && window.__aetherTerminal) {
+      var ticketKey = decodeURIComponent(location.hash.slice(1));
+      out.push({ label: window.__aetherTerminal.has(ticketKey) ? "Return to terminal" : "New claude for this ticket",
+        words: "terminal buka tab claude baru kembali sesi", run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey); } });
+    }
     if (f) {
       var s = f.read();
       out.push({ label: "Project: " + s.projectLabel, words: "pilih proyek", open: function () { return choices("Project", f.projects(), s.project, f.setProject); } });
@@ -2006,10 +2013,7 @@ function ticketView(t, followers) {
     eyebrow: `Ticket ${t.key} · ${esc(t.group)} / ${esc(t.name)} · ${STATUS_LABEL[t.status]}`,
     meta: [t.type ? `<li><b>Type</b> ${esc(t.type)}</li>` : "", t.branch ? `<li><b>Branch</b> <code>${esc(t.branch)}</code></li>` : "",
       ...mergedInto(t).map((branch) => `<li><b>Merged into</b> <code>${esc(branch)}</code></li>`),
-      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`,
-      // Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and the terminal at /, where
-      // /?ticket=<key> asks before opening the ticket's terminal tab. Hidden unless the page script finds itself served there.
-      `<li data-terminal hidden><b>Terminal</b> <a href="/?ticket=${encodeURIComponent(t.key)}">Open in terminal</a></li>`].filter(Boolean).join(""),
+      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`].filter(Boolean).join(""),
     body: ticketSections(t, followers),
   };
 }

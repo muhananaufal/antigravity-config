@@ -625,19 +625,17 @@ try {
   report("after reloading itself the board is scrolled where it was", reloaded && Math.abs(top - 320) <= 4, `reloaded: ${reloaded}, scrollTop: ${top}`);
   board = DB;
 
-  // Open in terminal: hidden when the board is opened from disk, shown when Aether Board serves it at /board/.
+  // Aether Board: "New claude for this ticket" sits in the command menu of a ticket page, only when Aether Board serves
+  // the board at /board/; a ticket with a terminal tab is marked on its card and in its info row (projects-personal-5, -6).
   await openTicket(site, "work-alpha-2");
-  const terminalLink = () => browser.evaluate(`(() => { const li = document.querySelector('[data-slot="meta"] [data-terminal]');
-    return li ? { hidden: li.hidden, href: li.querySelector("a") ? li.querySelector("a").getAttribute("href") : null } : null; })()`);
-  const fromDisk = await terminalLink();
-  report("opened from disk, a ticket page hides Open in terminal", Boolean(fromDisk) && fromDisk.hidden === true, JSON.stringify(fromDisk));
+  report("a ticket page carries no Open in terminal link under its title", await browser.evaluate(`!document.querySelector('[data-slot="meta"] a[href^="/?ticket="]')`));
   const terminalMarks = () => browser.evaluate(`[...document.querySelectorAll("[data-terminal-mark]")].map((m) => {
     const card = m.closest("a.ticket"); return card ? card.dataset.key : "ticket-page"; }).sort().join(",")`);
   await openBoard(path.join(site, "index.html"));
   await sleep(4500);
   report("opened from disk, the board marks no ticket as having a terminal", (await terminalMarks()) === "", await terminalMarks());
   // Stands in for Aether Board: the board's files at /board/, and /api/windows answering with openWindows.
-  let openWindows = ["work-alpha-2", "shell"];
+  let openWindows = ["shell"];
   const served = http.createServer((req, res) => {
     if ((req.url || "").split("?")[0] === "/api/windows") {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -646,20 +644,35 @@ try {
     }
     const name = decodeURIComponent((req.url || "/").split("?")[0]).replace(/^\/board\//, "") || "index.html";
     const file = path.join(site, path.basename(name));
-    if (!(req.url || "").startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+    if (!(req.url || "").startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end("not the board"); return; }
     res.writeHead(200, { "Content-Type": file.endsWith(".js") ? "text/javascript" : "text/html" });
     res.end(fs.readFileSync(file));
   });
   await new Promise((resolve) => served.listen(0, "127.0.0.1", resolve));
+  const servedTicket = `http://127.0.0.1:${served.address().port}/board/#work-alpha-2`;
   try {
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${served.address().port}/board/#work-alpha-2` });
-    await drawn(`Boolean(document.querySelector('[data-slot="meta"] [data-terminal]'))`);
-    const fromServer = await terminalLink();
-    report("served at /board/, a ticket page shows Open in terminal pointing at the terminal", Boolean(fromServer) && fromServer.hidden === false && fromServer.href === "/?ticket=work-alpha-2", JSON.stringify(fromServer));
-    const pageMarked = await until(async () => (await terminalMarks()) === "ticket-page", 8);
-    report("served at /board/, a ticket with a terminal tab says so on its page", pageMarked, await terminalMarks());
+    await browser.send("Page.navigate", { url: servedTicket });
+    await drawn(`Boolean(window.__board) && Boolean(document.querySelector('[data-slot="meta"] li'))`);
+    await sleep(800);
+    await ctrlSlash();
+    const served1 = await menuLabels();
+    report("served at /board/, a ticket's menu offers a new claude right after the way back", JSON.stringify(served1.slice(0, 2)) === JSON.stringify(["Back to the board", "New claude for this ticket"]), served1);
+    await escape();
 
-    await browser.evaluate(`location.hash = "#board"`);
+    openWindows = ["work-alpha-2", "shell"];
+    const pageMarked = await until(async () => (await terminalMarks()) === "ticket-page", 8);
+    report("served at /board/, a ticket with a terminal tab says so in its info row", pageMarked
+      && await browser.evaluate(`(() => { const m = document.querySelector('[data-slot="meta"] [data-terminal-mark]'); return Boolean(m) && /terminal open/i.test(m.textContent); })()`), await terminalMarks());
+    await ctrlSlash();
+    const served2 = await menuLabels();
+    report("with its tab open, the menu offers to return to it instead", served2.includes("Return to terminal") && !served2.includes("New claude for this ticket"), served2);
+    await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "terminal"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    await enter();
+    const went = await until(async () => (await browser.evaluate("location.pathname + location.search")) === "/?ticket=work-alpha-2", 6);
+    report("choosing it goes to the terminal page for that ticket", went, await browser.evaluate("location.href"));
+
+    await browser.send("Page.navigate", { url: servedTicket.replace("#work-alpha-2", "#board") });
     await drawn("Boolean(document.querySelector('.board'))");
     const cardMarked = await until(async () => (await terminalMarks()) === "work-alpha-2", 8);
     report("served at /board/, only the card whose key names a terminal tab is marked", cardMarked, await terminalMarks());
@@ -672,7 +685,6 @@ try {
   } finally {
     served.close();
   }
-
   report("no script errors on any page", browser.pageErrors.length === 0, browser.pageErrors.slice(0, 3));
 } finally {
   browser.close();
