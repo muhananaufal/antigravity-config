@@ -696,6 +696,17 @@ try {
     await until(async () => (await terminalMarks()) === "ticket-page", 8);
     await ctrlSlash();
     await until(async () => (await menuLabels()).some((l) => /rapikan/.test(l)), 4);
+    // Aether Board's reply page (aether-board-10): reached from a ticket's menu.
+    report("a ticket's menu offers accepting, sending back or answering", (await menuLabels()).includes("Accept, send back or answer") && !(await menuLabels()).includes("New idea"), await menuLabels());
+    await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "terima"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    await enter();
+    report("choosing it goes to the reply page for that ticket", await until(async () => (await browser.evaluate("location.pathname + location.search")) === "/reply?ticket=work-alpha-2", 6), await browser.evaluate("location.href"));
+    await browser.send("Page.navigate", { url: servedTicket });
+    await drawn(`Boolean(window.__board) && Boolean(document.querySelector('[data-slot="meta"] li'))`);
+    await until(async () => (await terminalMarks()) === "ticket-page", 8);
+    await ctrlSlash();
+    await until(async () => (await menuLabels()).some((l) => /rapikan/.test(l)), 4);
     await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "rapikan"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
     await sleep(150);
     await enter();
@@ -705,6 +716,10 @@ try {
     await browser.send("Page.navigate", { url: servedTicket.replace("#work-alpha-2", "#board") });
     await drawn("Boolean(document.querySelector('.board'))");
     const cardMarked = await until(async () => (await terminalMarks()) === "work-alpha-2", 8);
+    // The idea page (aether-board-13): reached from the board's menu, not from a ticket's.
+    await ctrlSlash();
+    report("served at /board/, the board's menu offers a new idea", (await menuLabels()).includes("New idea") && !(await menuLabels()).includes("Accept, send back or answer"), await menuLabels());
+    await escape();
     report("served at /board/, only the card with a claude running is marked active", cardMarked, await terminalMarks());
     report("the card mark reads as a pill", await browser.evaluate(`(() => { const m = document.querySelector('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]');
       return Boolean(m) && m.classList.contains("pill") && /active/i.test(m.textContent); })()`));

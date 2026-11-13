@@ -1923,7 +1923,15 @@ const PALETTE_SCRIPT = `<script id="palette-script">
       // Tabs of this ticket whose claude has exited pile up; the terminal page names them and asks first (aether-board-6).
       if ((view && view.sessions || []).length) out.push({ label: "Close idle terminal tabs", words: "tutup tab terminal bersih rapikan",
         run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey) + "&close=idle"; } });
+      // Aether Board's own pages: the owner's sentence typed on /reply goes to board-tools as it is (aether-board-10),
+      // and /diff shows what the ticket's branch changed (aether-board-9).
+      out.push({ label: "Accept, send back or answer", words: "terima kembalikan jawab balas review selesai done",
+        run: function () { location.href = "/reply?ticket=" + encodeURIComponent(ticketKey); } });
+      if (view && view.branch) out.push({ label: "View changes", words: "diff perubahan lihat kode branch",
+        run: function () { location.href = "/diff?ticket=" + encodeURIComponent(ticketKey); } });
     }
+    // A pasted message becomes an idea on Aether Board's /idea page (aether-board-13).
+    if (!onTicket() && window.__aetherTerminal) out.push({ label: "New idea", words: "ide baru catat intake pesan", run: function () { location.href = "/idea"; } });
     if (f) {
       var s = f.read();
       out.push({ label: "Project: " + s.projectLabel, words: "pilih proyek", open: function () { return choices("Project", f.projects(), s.project, f.setProject); } });
@@ -2103,6 +2111,7 @@ function ticketView(t, followers) {
       (t.sessions || []).length ? `<li><b>Claude</b> ${t.sessions.length} session${t.sessions.length > 1 ? "s" : ""}</li>` : ""].filter(Boolean).join(""),
     // For the command menu: one "Resume" entry per session when Aether Board serves the board (projects-personal-7).
     sessions: (t.sessions || []).map((s) => ({ id: s.id, first_at: s.first_at, last_at: s.last_at })),
+    branch: t.branch || "",
     body: ticketSections(t, followers),
   };
 }
