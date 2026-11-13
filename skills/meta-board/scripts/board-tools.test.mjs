@@ -574,6 +574,11 @@ let idIdea = null, idNext = null;
     s1.filter((s) => s.id === A).length === 1 && String(a1.first_at).startsWith("2026-11-10") && String(a1.last_at).startsWith("2026-11-13"), JSON.stringify(a1));
   expect("sessions: a write outside claude, or with a malformed session id, records nothing", s2.length === 1);
   expect("sessions: every exported ticket carries a session list, empty when none", all.every((t) => Array.isArray(t.sessions)) && all.some((t) => t.sessions.length === 0));
+  // "Where were we": show names the claude sessions and how to resume each (aether-board-3).
+  const shownK1 = tool(["show", k1]).text;
+  expect("show: lists the ticket's claude sessions, latest first, each with the command that resumes it",
+    new RegExp(`Claude sessions:\\nS1: ${A} \\(last wrote 2026-11-13\\) \\| claude --resume ${A}\\nS2: ${B} \\(last wrote 2026-11-12\\) \\| claude --resume ${B}`).test(shownK1), shownK1.slice(-400));
+  expect("show: a ticket without sessions has no such section", !/Claude sessions:/.test(tool(["show", all.find((t) => t.sessions.length === 0).key]).text));
 
   // Aether Board links a claude it starts for a ticket by its id before that claude has written anything.
   const C = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";

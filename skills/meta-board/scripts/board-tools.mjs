@@ -1011,6 +1011,9 @@ async function cmdShow(args) {
     });
   }
   if (t.links?.length) out.push("", "Links:", ...t.links.map((l, index) => `L${index + 1}: ${l.label} | ${l.target}`));
+  // The conversations that worked on it, latest first, with the command that picks each one up again (aether-board-3).
+  const sessions = sessionsOf(db, t.id).sort((a, b) => (a.last_at < b.last_at ? 1 : a.last_at > b.last_at ? -1 : 0));
+  if (sessions.length) out.push("", "Claude sessions:", ...sessions.map((s, index) => `S${index + 1}: ${s.id} (last wrote ${day(s.last_at)}) | claude --resume ${s.id}`));
   out.push("", "Sources:", ...(t.sources?.length ? t.sources.map((s, index) => `E${index + 1}: ${s.claim} | ${s.source}${isText(s.status) ? ` | ${s.status}` : ""}`) : ["(none)"]));
   if (t.approved_by) out.push("", t.approved_by === "agent" ? `Opened by the agent, relying on: "${t.authority}"` : `Approved by the owner: "${t.user_words}"`);
   add("Evidence", t.evidence ? `${t.evidence} (${t.finished_at})` : "");
