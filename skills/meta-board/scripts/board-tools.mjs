@@ -1935,6 +1935,8 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     }
     // A pasted message becomes an idea on Aether Board's /idea page (aether-board-13).
     if (!onTicket() && window.__aetherTerminal) out.push({ label: "New idea", words: "ide baru catat intake pesan", run: function () { location.href = "/idea"; } });
+    // The log of what was sent to the phone, and the switch for this browser (aether-board-7).
+    if (window.__aetherTerminal) out.push({ label: "Notifications", words: "notifikasi pemberitahuan push", run: function () { location.href = "/notifications"; } });
     if (f) {
       var s = f.read();
       out.push({ label: "Project: " + s.projectLabel, words: "pilih proyek", open: function () { return choices("Project", f.projects(), s.project, f.setProject); } });
