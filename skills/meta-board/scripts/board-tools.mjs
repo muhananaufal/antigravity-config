@@ -1707,6 +1707,49 @@ const VIEW_SCRIPT = `<script id="view-script">
 })();
 </script>`;
 
+// Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and lists its psmux windows at
+// /api/windows. Every few seconds the page asks for that list and marks the tickets whose key names a window: a pill
+// on the card, a note on the ticket page. Opened from disk, or served anywhere else, the script does nothing.
+const TERMINAL_SCRIPT = `<script id="terminal-script">
+(function () {
+  if (!/^https?:$/.test(location.protocol) || location.pathname.indexOf("/board/") !== 0) return;
+  var open = {};
+  function mark(text) {
+    var pill = document.createElement("span");
+    pill.className = "pill ok";
+    pill.setAttribute("data-terminal-mark", "");
+    pill.textContent = text;
+    return pill;
+  }
+  function paint() {
+    document.querySelectorAll("a.ticket[data-key]").forEach(function (card) {
+      var has = Boolean(open[card.getAttribute("data-key")]);
+      var shown = card.querySelector("[data-terminal-mark]");
+      var pills = card.querySelector(".pills");
+      if (has && !shown && pills) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(mark("Terminal open")); }
+      else if (!has && shown) shown.remove();
+    });
+    var row = document.querySelector('[data-slot="meta"] [data-terminal]');
+    if (row) {
+      var has = Boolean(open[decodeURIComponent(location.hash.slice(1))]);
+      var shown = row.querySelector("[data-terminal-mark]");
+      if (has && !shown) { row.appendChild(document.createTextNode(" ")); row.appendChild(mark("open now")); }
+      else if (!has && shown) shown.remove();
+    }
+  }
+  function poll() {
+    fetch("/api/windows", { cache: "no-store" })
+      .then(function (res) { return res.ok ? res.json() : { windows: [] }; })
+      .then(function (data) { open = {}; (data.windows || []).forEach(function (w) { open[w.name] = true; }); paint(); })
+      .catch(function () { open = {}; paint(); });
+  }
+  poll();
+  setInterval(poll, 4000);
+  // The view script redraws a ticket page on every hash change; mark it again once that is done.
+  window.addEventListener("hashchange", function () { setTimeout(paint, 0); });
+})();
+</script>`;
+
 // The open page notices that what it shows is out of date and reloads itself: every few seconds it loads the small
 // stamp file and compares the stamp of the board, or of the ticket on screen, with the one in the data it loaded.
 // It waits while a dialog or dropdown is open or a field has the focus, and it keeps the scroll position.
@@ -1948,7 +1991,7 @@ function makeShell(template, build) {
   html = swap(html, "</head>", `${PAGE_STYLE}\n</head>`);
   html = swap(html, "</main>", `${PALETTE_DIALOG}\n${PALETTE_BUTTON}\n  </main>`);
   html = swap(html, "<body>", '<body class="view-board">');
-  return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n${PALETTE_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
+  return swap(html, "</body>", `${PAGE_SCRIPT}\n${WATCH_SCRIPT}\n${VIEW_SCRIPT}\n${TERMINAL_SCRIPT}\n${PALETTE_SCRIPT}\n<!-- ${REPORT_MARK} build=${build} -->\n</body>`);
 }
 
 // Files this tool writes into the pages folder. data.js and stamp.js start with this line, index.html ends with REPORT_MARK.

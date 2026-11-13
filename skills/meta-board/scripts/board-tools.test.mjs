@@ -313,6 +313,8 @@ let idIdea = null, idNext = null;
     // Aether Board serves the board at /board/ and the terminal at /; the link stays hidden unless the page says so.
     expect("report: ticket meta carries a hidden Open in terminal link to /?ticket=<key>",
       new RegExp(`<li data-terminal hidden><b>Terminal</b> <a href="/\\?ticket=${id}">Open in terminal</a></li>`).test(view.meta), view.meta);
+    expect("report: the page carries the terminal-mark script, which asks /api/windows only when served at /board/",
+      /<script id="terminal-script">[^]*\/api\/windows[^]*<\/script>/.test(shell) && /<script id="terminal-script">[^]*"\/board\/"[^]*<\/script>/.test(shell));
     expect("report: a progress note appears in the ticket history", /Progress note/.test(data.tickets[idNext].body) && /Migrasi kolom batas sudah ditulis/.test(data.tickets[idNext].body));
     expect("report: no back link above a ticket, and a ticket still links on to its follow-up", !/class="appbar"/.test(shell) && detail.includes(`href="#${idNext}"`));
     expect("report: the board page is titled Aetheris Board", /<title>Aetheris Board<\/title>/.test(shell) && /<h1>Aetheris Board<\/h1>/.test(shell));

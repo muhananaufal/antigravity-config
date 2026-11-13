@@ -631,7 +631,19 @@ try {
     return li ? { hidden: li.hidden, href: li.querySelector("a") ? li.querySelector("a").getAttribute("href") : null } : null; })()`);
   const fromDisk = await terminalLink();
   report("opened from disk, a ticket page hides Open in terminal", Boolean(fromDisk) && fromDisk.hidden === true, JSON.stringify(fromDisk));
+  const terminalMarks = () => browser.evaluate(`[...document.querySelectorAll("[data-terminal-mark]")].map((m) => {
+    const card = m.closest("a.ticket"); return card ? card.dataset.key : "ticket-page"; }).sort().join(",")`);
+  await openBoard(path.join(site, "index.html"));
+  await sleep(4500);
+  report("opened from disk, the board marks no ticket as having a terminal", (await terminalMarks()) === "", await terminalMarks());
+  // Stands in for Aether Board: the board's files at /board/, and /api/windows answering with openWindows.
+  let openWindows = ["work-alpha-2", "shell"];
   const served = http.createServer((req, res) => {
+    if ((req.url || "").split("?")[0] === "/api/windows") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ session: "main", windows: openWindows.map((name) => ({ name, active: false })) }));
+      return;
+    }
     const name = decodeURIComponent((req.url || "/").split("?")[0]).replace(/^\/board\//, "") || "index.html";
     const file = path.join(site, path.basename(name));
     if (!(req.url || "").startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
@@ -644,6 +656,19 @@ try {
     await drawn(`Boolean(document.querySelector('[data-slot="meta"] [data-terminal]'))`);
     const fromServer = await terminalLink();
     report("served at /board/, a ticket page shows Open in terminal pointing at the terminal", Boolean(fromServer) && fromServer.hidden === false && fromServer.href === "/?ticket=work-alpha-2", JSON.stringify(fromServer));
+    const pageMarked = await until(async () => (await terminalMarks()) === "ticket-page", 8);
+    report("served at /board/, a ticket with a terminal tab says so on its page", pageMarked, await terminalMarks());
+
+    await browser.evaluate(`location.hash = "#board"`);
+    await drawn("Boolean(document.querySelector('.board'))");
+    const cardMarked = await until(async () => (await terminalMarks()) === "work-alpha-2", 8);
+    report("served at /board/, only the card whose key names a terminal tab is marked", cardMarked, await terminalMarks());
+    report("the card mark reads as a pill", await browser.evaluate(`(() => { const m = document.querySelector('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]');
+      return Boolean(m) && m.classList.contains("pill") && /terminal/i.test(m.textContent); })()`));
+
+    openWindows = ["shell"];
+    const cleared = await until(async () => (await terminalMarks()) === "", 10);
+    report("when the tab closes, the mark goes away by itself", cleared, await terminalMarks());
   } finally {
     served.close();
   }
