@@ -15,6 +15,7 @@
 //   node board-tools.mjs link <key> --label <text> --target <path or URL>
 //   node board-tools.mjs review <key> K<n>                   the owner has seen a decision the agent made
 //   node board-tools.mjs note <key> --text <text>            where the work stands and what comes next
+//   node board-tools.mjs session <key> --id <uuid>           link a claude session to a ticket (Aether Board, before it writes)
 //   node board-tools.mjs merged <key> --into <branch>        the work is on that branch; checked against git
 //   node board-tools.mjs hook <install|remove> [--dir <path>] [--existing chain|replace|skip]   the commit guard and the push guard
 //   node board-tools.mjs project protect [--dir <path>] [--branches a,b,c | --default]        branches the push guard refuses
@@ -408,10 +409,30 @@ function save(db, ticket) {
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function recordSession(db, ticketId) {
   const session = process.env.CLAUDE_CODE_SESSION_ID;
-  if (!session || !SESSION_ID.test(session)) return;
-  const stamp = now();
+  if (session && SESSION_ID.test(session)) linkSession(db, ticketId, session);
+}
+
+function linkSession(db, ticketId, session, stamp = now()) {
   db.prepare(`INSERT INTO ticket_sessions (ticket_id, session_id, first_at, last_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (ticket_id, session_id) DO UPDATE SET last_at = excluded.last_at`).run(ticketId, session.toLowerCase(), stamp, stamp);
+}
+
+/**
+ * Links a claude session to a ticket by its id. Aether Board starts a claude for a ticket with an id it chose
+ * (claude --session-id), so the ticket lists that claude before it has written anything to the board.
+ */
+async function cmdSession(args) {
+  const id = option(args, "--id");
+  if (!args[0] || !id) throw new UsageError("usage: session <key> --id <claude session id>");
+  if (!SESSION_ID.test(id)) throw new Refused("--id must be a claude session id, a UUID such as 9d8371d6-6247-43d9-b25d-eb659ee5611a");
+  const db = await openDb();
+  const ticket = getTicket(db, args[0]);
+  const stamp = now();
+  linkSession(db, ticket.id, id, stamp);
+  // The update time is what an open page watches, so the new session shows up there by itself.
+  db.prepare("UPDATE tickets SET updated_at = ? WHERE id = ?").run(stamp, ticket.id);
+  console.log(`${ticket.key}: claude session ${id.toLowerCase()} linked`);
+  return 0;
 }
 
 /** The claude sessions that wrote to a ticket, oldest first. */
@@ -1485,7 +1506,9 @@ function boardCard(t) {
     c.unseen ? `<span class="pill warn">${c.unseen} agent decision${c.unseen > 1 ? "s" : ""} to review</span>` : "",
     c.unverified ? `<span class="pill muted">${c.unverified} to verify</span>` : "",
     c.returned ? `<span class="pill danger">Sent back ${c.returned}×</span>` : "",
-    ...mergedInto(t).map((branch) => `<span class="pill ok">Merged into ${esc(branch)}</span>`)].filter(Boolean).join(" ");
+    ...mergedInto(t).map((branch) => `<span class="pill ok">Merged into ${esc(branch)}</span>`),
+    // The claude sessions that worked on it (projects-personal-7); Aether Board adds "active" while one is running.
+    (t.sessions || []).length ? `<span class="pill muted" data-sessions="${t.sessions.length}">${t.sessions.length} claude session${t.sessions.length > 1 ? "s" : ""}</span>` : ""].filter(Boolean).join(" ");
   return `          <a class="card ticket" href="#${t.key}" data-project="${esc(t.project)}" data-created="${day(t.created_at)}" data-updated="${day(t.updated_at)}" data-id="${t.id}" data-key="${t.key}" data-num="${t.number}" data-ct="${Date.parse(t.created_at)}" data-ut="${Date.parse(t.updated_at)}">
             <h4>${t.key} · ${say(t.title)}</h4>
             <p class="pills">${pills}</p>
@@ -2039,7 +2062,10 @@ function ticketView(t, followers) {
     eyebrow: `Ticket ${t.key} · ${esc(t.group)} / ${esc(t.name)} · ${STATUS_LABEL[t.status]}`,
     meta: [t.type ? `<li><b>Type</b> ${esc(t.type)}</li>` : "", t.branch ? `<li><b>Branch</b> <code>${esc(t.branch)}</code></li>` : "",
       ...mergedInto(t).map((branch) => `<li><b>Merged into</b> <code>${esc(branch)}</code></li>`),
-      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`].filter(Boolean).join(""),
+      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`,
+      (t.sessions || []).length ? `<li><b>Claude</b> ${t.sessions.length} session${t.sessions.length > 1 ? "s" : ""}</li>` : ""].filter(Boolean).join(""),
+    // For the command menu: one "Resume" entry per session when Aether Board serves the board (projects-personal-7).
+    sessions: (t.sessions || []).map((s) => ({ id: s.id, first_at: s.first_at, last_at: s.last_at })),
     body: ticketSections(t, followers),
   };
 }
@@ -2056,7 +2082,7 @@ function buildSite(db, dir, everything) {
     if (!ours(name, mark)) throw new UsageError(`refusing to overwrite a file this tool did not write: ${path.join(dir, name)}`);
   }
 
-  const tickets = db.prepare(`${SELECT} ORDER BY t.id DESC`).all().map(rowToTicket);
+  const tickets = db.prepare(`${SELECT} ORDER BY t.id DESC`).all().map((row) => ({ ...rowToTicket(row), sessions: sessionsOf(db, row.id) }));
   const projects = db.prepare("SELECT key, grp, name FROM projects ORDER BY grp, name").all();
   // The page only changes when this tool or the shared doc style does, so it is rebuilt (and checked) only then.
   const build = createHash("sha1").update(fs.readFileSync(fileURLToPath(import.meta.url))).update(fs.readFileSync(DOC_TOOLS))
@@ -2111,7 +2137,7 @@ async function cmdReport(args) {
 
 // Commands that change what the pages show. After each of them the pages beside the board file are brought
 // up to date, so nobody has to remember to run "report".
-const WRITES = ["project", "add", "approve", "decide", "source", "unverified", "verify", "link", "review", "set", "note", "merged"];
+const WRITES = ["project", "add", "approve", "decide", "source", "unverified", "verify", "link", "review", "set", "note", "session", "merged"];
 
 async function refreshPages() {
   try {
@@ -2122,7 +2148,7 @@ async function refreshPages() {
   }
 }
 
-const COMMANDS = { project: cmdProject, add: cmdAdd, approve: cmdApprove, decide: cmdDecide, source: cmdSource, unverified: cmdUnverified, verify: cmdVerify, link: cmdLink, review: cmdReview, set: cmdSet, note: cmdNote, merged: cmdMerged, hook: cmdHook, list: cmdList, show: cmdShow, search: cmdSearch, export: cmdExport, report: cmdReport };
+const COMMANDS = { project: cmdProject, add: cmdAdd, approve: cmdApprove, decide: cmdDecide, source: cmdSource, unverified: cmdUnverified, verify: cmdVerify, link: cmdLink, review: cmdReview, set: cmdSet, note: cmdNote, session: cmdSession, merged: cmdMerged, hook: cmdHook, list: cmdList, show: cmdShow, search: cmdSearch, export: cmdExport, report: cmdReport };
 const [command, ...rest] = process.argv.slice(2);
 try {
   if (!COMMANDS[command]) throw new UsageError(`usage: board-tools.mjs <${Object.keys(COMMANDS).join("|")}> ...`);

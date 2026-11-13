@@ -574,6 +574,26 @@ let idIdea = null, idNext = null;
     s1.filter((s) => s.id === A).length === 1 && String(a1.first_at).startsWith("2026-11-10") && String(a1.last_at).startsWith("2026-11-13"), JSON.stringify(a1));
   expect("sessions: a write outside claude, or with a malformed session id, records nothing", s2.length === 1);
   expect("sessions: every exported ticket carries a session list, empty when none", all.every((t) => Array.isArray(t.sessions)) && all.some((t) => t.sessions.length === 0));
+
+  // Aether Board links a claude it starts for a ticket by its id before that claude has written anything.
+  const C = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const linked = tool(["session", k2, "--id", C], { now: "2026-11-14T09:00:00+07:00" });
+  const afterLink = (JSON.parse(tool(["export"]).text).tickets.find((t) => t.key === k2) || {});
+  expect("session: links a session id to a ticket", linked.code === 0 && (afterLink.sessions || []).some((s) => s.id === C), linked.text);
+  expect("session: linking moves the ticket's update time, so an open page reloads", String(afterLink.updated_at).startsWith("2026-11-14"), afterLink.updated_at);
+  expect("session: a malformed id is refused", tool(["session", k2, "--id", "not-a-session"]).code !== 0);
+  expect("session: an unknown ticket is refused", tool(["session", "personal-blog-pribadi-999", "--id", C]).code !== 0);
+
+  const siteS = path.join(TMP, "sessions-site");
+  tool(["report", "--out", siteS]);
+  const dataS = loadData(siteS);
+  const viewK1 = dataS.tickets[k1] || {};
+  expect("sessions: a ticket page lists its sessions for the command menu", JSON.stringify((viewK1.sessions || []).map((s) => s.id).sort()) === JSON.stringify([A, B].sort()), JSON.stringify(viewK1.sessions));
+  expect("sessions: a ticket's info row says how many claude sessions it has", /<li><b>Claude<\/b> 2 sessions<\/li>/.test(viewK1.meta || ""), viewK1.meta);
+  expect("sessions: a card shows how many claude sessions its ticket has", new RegExp(`data-key="${k1}"[^]*?<span class="pill muted" data-sessions="2">2 claude sessions</span>`).test(dataS.board)
+    && new RegExp(`data-key="${k2}"[^]*?data-sessions="2">2 claude sessions<`).test(dataS.board), "");
+  const lonely = all.find((t) => t.sessions.length === 0);
+  expect("sessions: a ticket with no session shows no session pill or row", lonely && !new RegExp(`data-key="${lonely.key}"[^>]*>(?:(?!</a>)[^])*data-sessions`).test(dataS.board) && !/<b>Claude<\/b>/.test((dataS.tickets[lonely.key] || {}).meta || "x<b>Claude</b>"), lonely && lonely.key);
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });
