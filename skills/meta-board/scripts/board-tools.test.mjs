@@ -320,9 +320,9 @@ let idIdea = null, idNext = null;
     expect("report: ticket header shows its key, the type, and when it was created and updated", view.eyebrow.startsWith(`Ticket ${id} · kantor / hris-demo`) && /<b>Type<\/b> feature/.test(view.meta) && /<b>Created<\/b> 10 Nov 2026/.test(view.meta) && /<b>Updated<\/b> 14 Nov 2026/.test(view.meta));
     // Aether Board serves the board at /board/ and the terminal at /; its entry lives in the command menu (projects-personal-5).
     expect("report: the ticket info row carries no terminal link; the command menu offers it instead",
-      !/data-terminal|\?ticket=/.test(view.meta) && /New claude for this ticket/.test(shell) && /Return to terminal/.test(shell), view.meta);
-    expect("report: the page carries the terminal-mark script, which asks /api/windows only when served at /board/",
-      /<script id="terminal-script">[^]*\/api\/windows[^]*<\/script>/.test(shell) && /<script id="terminal-script">[^]*"\/board\/"[^]*<\/script>/.test(shell));
+      !/data-terminal|\?ticket=/.test(view.meta) && /New claude for this ticket/.test(shell) && /"Resume: "/.test(shell) && !/Return to terminal/.test(shell), view.meta);
+    expect("report: the page carries the terminal script, which asks /api/sessions only when served at /board/",
+      /<script id="terminal-script">[^]*\/api\/sessions[^]*<\/script>/.test(shell) && /<script id="terminal-script">[^]*"\/board\/"[^]*<\/script>/.test(shell));
     expect("report: a progress note appears in the ticket history", /Progress note/.test(data.tickets[idNext].body) && /Migrasi kolom batas sudah ditulis/.test(data.tickets[idNext].body));
     expect("report: no back link above a ticket, and a ticket still links on to its follow-up", !/class="appbar"/.test(shell) && detail.includes(`href="#${idNext}"`));
     expect("report: the board page is titled Aetheris Board", /<title>Aetheris Board<\/title>/.test(shell) && /<h1>Aetheris Board<\/h1>/.test(shell));

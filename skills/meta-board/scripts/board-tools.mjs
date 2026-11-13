@@ -1753,16 +1753,18 @@ const VIEW_SCRIPT = `<script id="view-script">
 })();
 </script>`;
 
-// Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and lists its psmux windows at
-// /api/windows. Every few seconds the page asks for that list and marks the tickets whose key names a window: a pill
-// on the card and in the ticket's info row. It also tells the command menu the terminal is there, so a ticket's menu
-// offers "New claude for this ticket" or "Return to terminal" (projects-personal-5). Opened from disk, or served
-// anywhere else, the script does nothing.
+// Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and knows each ticket's claude
+// sessions at /api/sessions (projects-personal-7). Every few seconds the page asks for them and marks a ticket with a
+// claude running: "active" on its card, "Claude active" in its info row. It also hands the command menu the sessions of
+// the ticket on screen, named by their first prompt, so the menu can offer to resume each one. Opened from disk, or
+// served anywhere else, the script does nothing.
 const TERMINAL_SCRIPT = `<script id="terminal-script">
 (function () {
   if (!/^https?:$/.test(location.protocol) || location.pathname.indexOf("/board/") !== 0) return;
-  var open = {};
-  window.__aetherTerminal = { has: function (key) { return Boolean(open[key]); } };
+  var summary = {};  // ticket key: { count, active }
+  var details = {};  // ticket key: [{ id, label, active }]
+  var currentKey = function () { var key = decodeURIComponent(location.hash.slice(1)); return key && key !== "board" ? key : ""; };
+  window.__aetherTerminal = { sessions: function (key) { return details[key] || []; } };
   function mark(text) {
     var pill = document.createElement("span");
     pill.className = "pill ok";
@@ -1772,30 +1774,36 @@ const TERMINAL_SCRIPT = `<script id="terminal-script">
   }
   function paint() {
     document.querySelectorAll("a.ticket[data-key]").forEach(function (card) {
-      var has = Boolean(open[card.getAttribute("data-key")]);
+      var running = Boolean((summary[card.getAttribute("data-key")] || {}).active);
       var shown = card.querySelector("[data-terminal-mark]");
       var pills = card.querySelector(".pills");
-      if (has && !shown && pills) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(mark("Terminal open")); }
-      else if (!has && shown) shown.remove();
+      if (running && !shown && pills) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(mark("active")); }
+      else if (!running && shown) shown.remove();
     });
     var meta = document.querySelector('[data-slot="meta"]');
     if (meta && !meta.hidden) {
-      var hasTab = Boolean(open[decodeURIComponent(location.hash.slice(1))]);
-      var shownTab = meta.querySelector("[data-terminal-mark]");
-      if (hasTab && !shownTab) { var row = document.createElement("li"); row.appendChild(mark("Terminal open")); meta.appendChild(row); }
-      else if (!hasTab && shownTab) shownTab.parentNode.remove();
+      var key = currentKey();
+      var running = Boolean((summary[key] || {}).active) || (details[key] || []).some(function (s) { return s.active; });
+      var shown = meta.querySelector("[data-terminal-mark]");
+      if (running && !shown) { var row = document.createElement("li"); row.appendChild(mark("Claude active")); meta.appendChild(row); }
+      else if (!running && shown) shown.parentNode.remove();
     }
   }
+  function getJson(url) {
+    return fetch(url, { cache: "no-store" }).then(function (res) { return res.ok ? res.json() : null; }).catch(function () { return null; });
+  }
   function poll() {
-    fetch("/api/windows", { cache: "no-store" })
-      .then(function (res) { return res.ok ? res.json() : { windows: [] }; })
-      .then(function (data) { open = {}; (data.windows || []).forEach(function (w) { open[w.name] = true; }); paint(); })
-      .catch(function () { open = {}; paint(); });
+    var key = currentKey();
+    Promise.all([getJson("/api/sessions"), key ? getJson("/api/sessions?ticket=" + encodeURIComponent(key)) : null]).then(function (out) {
+      summary = (out[0] && out[0].tickets) || {};
+      if (key && out[1]) details[key] = out[1].sessions || [];
+      paint();
+    });
   }
   poll();
   setInterval(poll, 4000);
-  // The view script redraws a ticket page on every hash change; mark it again once that is done.
-  window.addEventListener("hashchange", function () { setTimeout(paint, 0); });
+  // The view script redraws a ticket page on every hash change; mark it again once that is done, and fetch its sessions.
+  window.addEventListener("hashchange", function () { setTimeout(function () { paint(); poll(); }, 0); });
 })();
 </script>`;
 
@@ -1880,12 +1888,21 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     var out = [];
     var f = filters();
     if (onTicket()) out.push({ label: "Back to the board", words: "kembali papan balik", run: function () { location.hash = "#board"; } });
-    // Only when Aether Board serves the board (terminal-script sets __aetherTerminal): its terminal page at /?ticket=<key>
-    // asks before opening, then opens or returns to the ticket's tab (projects-personal-5).
+    // Only when Aether Board serves the board (terminal-script sets __aetherTerminal). One "Resume" entry per claude
+    // session of the ticket, latest first, named by its first prompt; then a new claude (projects-personal-5, -7). The
+    // terminal page at /?ticket=<key>[&session=<id>] asks before it opens anything.
     if (onTicket() && window.__aetherTerminal) {
       var ticketKey = decodeURIComponent(location.hash.slice(1));
-      out.push({ label: window.__aetherTerminal.has(ticketKey) ? "Return to terminal" : "New claude for this ticket",
-        words: "terminal buka tab claude baru kembali sesi", run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey); } });
+      var view = window.__board && window.__board.tickets[ticketKey];
+      var known = window.__aetherTerminal.sessions(ticketKey);
+      ((view && view.sessions) || []).slice().sort(function (a, b) { return a.last_at < b.last_at ? 1 : a.last_at > b.last_at ? -1 : 0; }).forEach(function (s) {
+        var info = known.filter(function (k) { return k.id === s.id; })[0] || {};
+        out.push({ label: "Resume: " + (info.label || "session " + s.id.slice(0, 8)) + (info.active ? " · active" : ""),
+          words: "lanjut lanjutkan sesi claude resume terminal", run: function () {
+            location.href = "/?ticket=" + encodeURIComponent(ticketKey) + "&session=" + encodeURIComponent(s.id); } });
+      });
+      out.push({ label: "New claude for this ticket", words: "terminal buka tab claude baru sesi",
+        run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey); } });
     }
     if (f) {
       var s = f.read();

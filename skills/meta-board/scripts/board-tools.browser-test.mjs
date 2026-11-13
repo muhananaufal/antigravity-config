@@ -28,7 +28,10 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "board-browser-test-"));
 const DB = path.join(TMP, "board.db");
 let board = DB;
 function tool(args, at) {
-  const out = spawnSync(process.execPath, ["--no-warnings", TOOL, ...args], { encoding: "utf8", env: { ...process.env, AETHERIS_BOARD: board, BOARD_NOW: at } });
+  // The claude session running this test is left out: a write would otherwise link it to every test ticket.
+  const env = { ...process.env, AETHERIS_BOARD: board, BOARD_NOW: at };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const out = spawnSync(process.execPath, ["--no-warnings", TOOL, ...args], { encoding: "utf8", env });
   if (out.status !== 0) throw new Error(`board-tools ${args.join(" ")} failed:\n${out.stdout}${out.stderr}`);
 }
 let counter = 0;
@@ -625,26 +628,42 @@ try {
   report("after reloading itself the board is scrolled where it was", reloaded && Math.abs(top - 320) <= 4, `reloaded: ${reloaded}, scrollTop: ${top}`);
   board = DB;
 
-  // Aether Board: "New claude for this ticket" sits in the command menu of a ticket page, only when Aether Board serves
-  // the board at /board/; a ticket with a terminal tab is marked on its card and in its info row (projects-personal-5, -6).
+  // Aether Board, claude sessions (projects-personal-7): a ticket's command menu offers "Resume: <first prompt>" for each
+  // of its sessions and "New claude for this ticket"; a ticket with a session running is marked active. Only when
+  // Aether Board serves the board at /board/; opened from disk nothing changes.
+  const S1 = "11111111-2222-4333-8444-555555555555";
+  const S2 = "66666666-7777-4888-9999-000000000000";
+  tool(["session", "work-alpha-2", "--id", S1], "2026-11-22T14:00:00+07:00");
+  tool(["session", "work-alpha-2", "--id", S2], "2026-11-22T15:00:00+07:00");
   await openTicket(site, "work-alpha-2");
   report("a ticket page carries no Open in terminal link under its title", await browser.evaluate(`!document.querySelector('[data-slot="meta"] a[href^="/?ticket="]')`));
+  report("a ticket page shows its claude sessions in its info row", await browser.evaluate(`/Claude\\s*2 sessions/.test(document.querySelector('[data-slot="meta"]').textContent)`));
   const terminalMarks = () => browser.evaluate(`[...document.querySelectorAll("[data-terminal-mark]")].map((m) => {
     const card = m.closest("a.ticket"); return card ? card.dataset.key : "ticket-page"; }).sort().join(",")`);
   await openBoard(path.join(site, "index.html"));
+  report("a card shows how many claude sessions its ticket has", await browser.evaluate(`/2 claude sessions/.test(document.querySelector('a.ticket[data-key="work-alpha-2"]').textContent)`));
   await sleep(4500);
-  report("opened from disk, the board marks no ticket as having a terminal", (await terminalMarks()) === "", await terminalMarks());
-  // Stands in for Aether Board: the board's files at /board/, and /api/windows answering with openWindows.
-  let openWindows = ["shell"];
+  report("opened from disk, the board marks no ticket as running", (await terminalMarks()) === "", await terminalMarks());
+  // Stands in for Aether Board: the board's files at /board/, and /api/sessions answering from `running`.
+  let running = true;
   const served = http.createServer((req, res) => {
-    if ((req.url || "").split("?")[0] === "/api/windows") {
+    const url = new URL(req.url || "/", "http://x");
+    if (url.pathname === "/api/sessions") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ session: "main", windows: openWindows.map((name) => ({ name, active: false })) }));
+      if (url.searchParams.get("ticket") === "work-alpha-2") {
+        res.end(JSON.stringify({ ticket: "work-alpha-2", sessions: [
+          { id: S1, found: true, label: "rapikan menu slash di board", active: false },
+          { id: S2, found: true, label: "riset tarif freelance", active: running } ] }));
+      } else if (url.searchParams.get("ticket")) {
+        res.end(JSON.stringify({ ticket: url.searchParams.get("ticket"), sessions: [] }));
+      } else {
+        res.end(JSON.stringify({ tickets: { "work-alpha-2": { count: 2, active: running } } }));
+      }
       return;
     }
-    const name = decodeURIComponent((req.url || "/").split("?")[0]).replace(/^\/board\//, "") || "index.html";
+    const name = decodeURIComponent(url.pathname).replace(/^\/board\//, "") || "index.html";
     const file = path.join(site, path.basename(name));
-    if (!(req.url || "").startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end("not the board"); return; }
+    if (!url.pathname.startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end("not the board"); return; }
     res.writeHead(200, { "Content-Type": file.endsWith(".js") ? "text/javascript" : "text/html" });
     res.end(fs.readFileSync(file));
   });
@@ -653,35 +672,29 @@ try {
   try {
     await browser.send("Page.navigate", { url: servedTicket });
     await drawn(`Boolean(window.__board) && Boolean(document.querySelector('[data-slot="meta"] li'))`);
-    await sleep(800);
-    await ctrlSlash();
-    const served1 = await menuLabels();
-    report("served at /board/, a ticket's menu offers a new claude right after the way back", JSON.stringify(served1.slice(0, 2)) === JSON.stringify(["Back to the board", "New claude for this ticket"]), served1);
-    await escape();
-
-    openWindows = ["work-alpha-2", "shell"];
     const pageMarked = await until(async () => (await terminalMarks()) === "ticket-page", 8);
-    report("served at /board/, a ticket with a terminal tab says so in its info row", pageMarked
-      && await browser.evaluate(`(() => { const m = document.querySelector('[data-slot="meta"] [data-terminal-mark]'); return Boolean(m) && /terminal open/i.test(m.textContent); })()`), await terminalMarks());
+    report("served at /board/, a ticket with a claude running says so in its info row", pageMarked
+      && await browser.evaluate(`(() => { const m = document.querySelector('[data-slot="meta"] [data-terminal-mark]'); return Boolean(m) && /claude active/i.test(m.textContent); })()`), await terminalMarks());
     await ctrlSlash();
-    const served2 = await menuLabels();
-    report("with its tab open, the menu offers to return to it instead", served2.includes("Return to terminal") && !served2.includes("New claude for this ticket"), served2);
-    await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "terminal"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    const labels = await until(async () => (await menuLabels()).some((l) => /rapikan/.test(l)), 4) ? await menuLabels() : await menuLabels();
+    report("served at /board/, a ticket's menu offers each of its sessions, then a new claude", JSON.stringify(labels.slice(0, 4)) === JSON.stringify(
+      ["Back to the board", "Resume: riset tarif freelance · active", "Resume: rapikan menu slash di board", "New claude for this ticket"]), labels);
+    await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "rapikan"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
     await sleep(150);
     await enter();
-    const went = await until(async () => (await browser.evaluate("location.pathname + location.search")) === "/?ticket=work-alpha-2", 6);
-    report("choosing it goes to the terminal page for that ticket", went, await browser.evaluate("location.href"));
+    const went = await until(async () => (await browser.evaluate("location.pathname + location.search")) === `/?ticket=work-alpha-2&session=${S1}`, 6);
+    report("choosing a session goes to the terminal page to resume it", went, await browser.evaluate("location.href"));
 
     await browser.send("Page.navigate", { url: servedTicket.replace("#work-alpha-2", "#board") });
     await drawn("Boolean(document.querySelector('.board'))");
     const cardMarked = await until(async () => (await terminalMarks()) === "work-alpha-2", 8);
-    report("served at /board/, only the card whose key names a terminal tab is marked", cardMarked, await terminalMarks());
+    report("served at /board/, only the card with a claude running is marked active", cardMarked, await terminalMarks());
     report("the card mark reads as a pill", await browser.evaluate(`(() => { const m = document.querySelector('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]');
-      return Boolean(m) && m.classList.contains("pill") && /terminal/i.test(m.textContent); })()`));
+      return Boolean(m) && m.classList.contains("pill") && /active/i.test(m.textContent); })()`));
 
-    openWindows = ["shell"];
+    running = false;
     const cleared = await until(async () => (await terminalMarks()) === "", 10);
-    report("when the tab closes, the mark goes away by itself", cleared, await terminalMarks());
+    report("when the session stops, the mark goes away by itself", cleared, await terminalMarks());
   } finally {
     served.close();
   }
