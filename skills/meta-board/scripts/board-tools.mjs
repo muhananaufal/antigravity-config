@@ -1661,6 +1661,9 @@ const VIEW_SCRIPT = `<script id="view-script">
         h1.innerHTML = t.title;
         slot("eyebrow").innerHTML = t.eyebrow;
         slot("meta").innerHTML = t.meta;
+        // Only Aether Board serves the board over http at /board/; opened from disk, "/" is not the terminal.
+        var terminal = slot("meta").querySelector("[data-terminal]");
+        if (terminal) terminal.hidden = !(/^https?:$/.test(location.protocol) && location.pathname.indexOf("/board/") === 0);
         slot("ticket").innerHTML = t.body;
         document.title = t.tab;
       } else {
@@ -1960,7 +1963,10 @@ function ticketView(t, followers) {
     eyebrow: `Ticket ${t.key} · ${esc(t.group)} / ${esc(t.name)} · ${STATUS_LABEL[t.status]}`,
     meta: [t.type ? `<li><b>Type</b> ${esc(t.type)}</li>` : "", t.branch ? `<li><b>Branch</b> <code>${esc(t.branch)}</code></li>` : "",
       ...mergedInto(t).map((branch) => `<li><b>Merged into</b> <code>${esc(branch)}</code></li>`),
-      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`].filter(Boolean).join(""),
+      `<li><b>Created</b> ${showDate(t.created_at)}</li>`, `<li><b>Updated</b> ${showDate(t.updated_at)}</li>`,
+      // Aether Board (C:\Projects\personal\aether-board) serves this board at /board/ and the terminal at /, where
+      // /?ticket=<key> asks before opening the ticket's terminal tab. Hidden unless the page script finds itself served there.
+      `<li data-terminal hidden><b>Terminal</b> <a href="/?ticket=${encodeURIComponent(t.key)}">Open in terminal</a></li>`].filter(Boolean).join(""),
     body: ticketSections(t, followers),
   };
 }

@@ -7,6 +7,7 @@
 //
 // Exit 0 = all checks passed, 1 = a check failed, 3 = no browser found (nothing was tested; not a pass).
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -623,6 +624,29 @@ try {
   const top = await browser.evaluate(`document.querySelector(".board").scrollTop`);
   report("after reloading itself the board is scrolled where it was", reloaded && Math.abs(top - 320) <= 4, `reloaded: ${reloaded}, scrollTop: ${top}`);
   board = DB;
+
+  // Open in terminal: hidden when the board is opened from disk, shown when Aether Board serves it at /board/.
+  await openTicket(site, "work-alpha-2");
+  const terminalLink = () => browser.evaluate(`(() => { const li = document.querySelector('[data-slot="meta"] [data-terminal]');
+    return li ? { hidden: li.hidden, href: li.querySelector("a") ? li.querySelector("a").getAttribute("href") : null } : null; })()`);
+  const fromDisk = await terminalLink();
+  report("opened from disk, a ticket page hides Open in terminal", Boolean(fromDisk) && fromDisk.hidden === true, JSON.stringify(fromDisk));
+  const served = http.createServer((req, res) => {
+    const name = decodeURIComponent((req.url || "/").split("?")[0]).replace(/^\/board\//, "") || "index.html";
+    const file = path.join(site, path.basename(name));
+    if (!(req.url || "").startsWith("/board/") || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "Content-Type": file.endsWith(".js") ? "text/javascript" : "text/html" });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise((resolve) => served.listen(0, "127.0.0.1", resolve));
+  try {
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${served.address().port}/board/#work-alpha-2` });
+    await drawn(`Boolean(document.querySelector('[data-slot="meta"] [data-terminal]'))`);
+    const fromServer = await terminalLink();
+    report("served at /board/, a ticket page shows Open in terminal pointing at the terminal", Boolean(fromServer) && fromServer.hidden === false && fromServer.href === "/?ticket=work-alpha-2", JSON.stringify(fromServer));
+  } finally {
+    served.close();
+  }
 
   report("no script errors on any page", browser.pageErrors.length === 0, browser.pageErrors.slice(0, 3));
 } finally {
