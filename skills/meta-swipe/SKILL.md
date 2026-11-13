@@ -14,6 +14,7 @@ Berkas pendamping:
 | `scripts/swipe-tools.mjs` | `init`, `validate`, `plan`, `diff`, `report`. Menjaga data swipe tetap sah dan membangun laporannya. |
 | `references/checklist-format.md` | Bentuk `checklist.json` dan berkas hasil, aturan tiap kolom, contoh lengkap. |
 | `references/swipe-playbook.md` | Cara menemukan fitur terkait, apa yang dicoba di tiap jenis layar, dan perilaku alat browser yang perlu diketahui. |
+| `scripts/phone-view.mjs` | Tangkapan layar pada lebar HP lewat Chrome berprofil khusus swipe: `open <url>` (user login sendiri di jendela itu), `shot <url> --out <png>`, `close`. Tidak punya perintah mengetik. |
 
 ---
 
@@ -146,7 +147,7 @@ Dari uji coba 10 November 2026 pada aplikasi contoh lokal dengan ekstensi Claude
 | Semua peran di satu host | Hanya satu sesi; berganti peran berarti user logout dan login lagi. Selesaikan semua pemeriksaan satu peran dulu. Belum dicoba. |
 | Sesi terbawa ke tab baru | Ya, dalam jendela yang sama. Terbukti. |
 | User login dengan password lalu agen meneruskan | Aplikasi contoh tidak memakai password, jadi serah terima ini belum teruji pada aplikasi sungguhan. |
-| Tampilan HP | Tidak bisa: jendela yang dikendalikan tidak mengecil. Minta tangkapan layar ke user bila perlu. |
+| Tampilan HP | Jendela yang dikendalikan ekstensi tidak mengecil, jadi pakai `scripts/phone-view.mjs`: `open <alamat>` membuka Chrome terpisah dengan profilnya sendiri (`~/.aetheris/swipe-profile`), **user login sendiri di jendela itu** untuk tiap peran, lalu `shot <alamat> --out <png>` mengambil tangkapan layar pada lebar HP dan melaporkan ke mana halamannya mendarat (`redirected: true` ke halaman login berarti sesi belum ada) serta apakah isinya meluber ke samping. Hanya alamat lokal atau dev; tidak ada perintah mengetik; profil Chrome utama user tidak disentuh. Hasilnya dicatat di `observed` seperti pemeriksaan lain. Terbukti 13 November 2026 dengan aplikasi tiruan ber-cookie; **belum dicoba pada aplikasi sungguhan dengan login ber-password**. Satu profil = satu sesi per host, jadi berganti peran berarti user logout dan login lagi di jendela itu. |
 | Dialog bawaan browser (`alert`, `confirm`) | Menghentikan alat browser. Jangan mengklik tombol yang memunculkannya tanpa memberi tahu user. |
 | Antigravity | Belum dicoba sama sekali. |
 | Isi database | Tidak diperiksa; laporan hanya memuat yang terlihat di browser. |
