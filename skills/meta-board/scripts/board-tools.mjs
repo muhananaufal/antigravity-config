@@ -115,6 +115,12 @@ async function openDb() {
     );
     CREATE INDEX IF NOT EXISTS tickets_project ON tickets(project, status);
     CREATE VIRTUAL TABLE IF NOT EXISTS tickets_fts USING fts5(title, body);
+    CREATE TABLE IF NOT EXISTS ticket_sessions (
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+      session_id TEXT NOT NULL,
+      first_at TEXT NOT NULL, last_at TEXT NOT NULL,
+      PRIMARY KEY (ticket_id, session_id)
+    );
   `);
   // Columns added after the first boards were created are added here, so an older board file keeps working.
   const columns = db.prepare("PRAGMA table_info(projects)").all().map((column) => column.name);
@@ -393,6 +399,25 @@ function save(db, ticket) {
     .run(status, c.unanswered, c.unseen, data.branch ?? null, data.type ?? null, JSON.stringify(data), now(), id);
   db.prepare("DELETE FROM tickets_fts WHERE rowid = ?").run(id);
   db.prepare("INSERT INTO tickets_fts (rowid, title, body) VALUES (?, ?, ?)").run(id, title, searchable(data));
+  recordSession(db, id);
+}
+
+// claude sets CLAUDE_CODE_SESSION_ID for the commands it runs, so a write made from inside a claude session can say
+// which conversation it came from. One session may touch many tickets and a ticket many sessions (projects-personal-7).
+// Only a well-formed id is kept; a write made outside claude records nothing.
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function recordSession(db, ticketId) {
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!session || !SESSION_ID.test(session)) return;
+  const stamp = now();
+  db.prepare(`INSERT INTO ticket_sessions (ticket_id, session_id, first_at, last_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (ticket_id, session_id) DO UPDATE SET last_at = excluded.last_at`).run(ticketId, session.toLowerCase(), stamp, stamp);
+}
+
+/** The claude sessions that wrote to a ticket, oldest first. */
+function sessionsOf(db, ticketId) {
+  return db.prepare("SELECT session_id AS id, first_at, last_at FROM ticket_sessions WHERE ticket_id = ? ORDER BY first_at, session_id").all(ticketId)
+    .map((row) => ({ id: row.id, first_at: row.first_at, last_at: row.last_at }));
 }
 
 /** "K3" or "3" to a zero-based index into the ticket's decisions. */
@@ -486,6 +511,7 @@ async function cmdAdd(args) {
     const result = db.prepare("INSERT INTO tickets (project, number, title, status, unanswered, unseen, follows, branch, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(project.key, number, title.trim(), status, c.unanswered, c.unseen, follows, data.branch ?? null, data.type ?? null, JSON.stringify(data), stamp, stamp);
     db.prepare("INSERT INTO tickets_fts (rowid, title, body) VALUES (?, ?, ?)").run(Number(result.lastInsertRowid), title, searchable(data));
+    recordSession(db, Number(result.lastInsertRowid));
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -993,7 +1019,7 @@ async function cmdExport(args) {
   const project = option(args, "--project");
   const db = await openDb();
   const rows = project ? db.prepare(`${SELECT} WHERE t.project = ? ORDER BY t.number`).all(projectKey(db, project)) : db.prepare(`${SELECT} ORDER BY t.project, t.number`).all();
-  console.log(JSON.stringify({ exported_at: now(), tickets: rows.map(rowToTicket) }, null, 2));
+  console.log(JSON.stringify({ exported_at: now(), tickets: rows.map((row) => ({ ...rowToTicket(row), sessions: sessionsOf(db, row.id) })) }, null, 2));
   return 0;
 }
 

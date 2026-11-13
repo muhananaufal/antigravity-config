@@ -20,11 +20,19 @@ const BLOG = path.join(TMP, "personal", "Blog Pribadi");
 fs.mkdirSync(HRIS, { recursive: true });
 fs.mkdirSync(BLOG, { recursive: true });
 
-function tool(args, { now = "2026-11-10T09:00:00+07:00" } = {}) {
+// The environment of the claude session running these tests is not passed on: a write records the session it comes
+// from, so only a check that names a session gets one (projects-personal-7).
+function cleanEnv(extra) {
+  const env = { ...process.env, ...extra };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  return env;
+}
+
+function tool(args, { now = "2026-11-10T09:00:00+07:00", session } = {}) {
   const out = spawnSync(process.execPath, ["--no-warnings", TOOL, ...args], {
     encoding: "utf8",
     cwd: TMP,
-    env: { ...process.env, AETHERIS_BOARD: DB, BOARD_NOW: now },
+    env: { ...cleanEnv({ AETHERIS_BOARD: DB, BOARD_NOW: now }), ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}) },
   });
   return { code: out.status, text: (out.stdout || "") + (out.stderr || "") };
 }
@@ -529,7 +537,7 @@ let idIdea = null, idNext = null;
   put.run(9, "legacy", "Tiket lama yang melanjutkan tiket pertama", 5, body({ follows: 5 }), at, at);
   old.close();
   fs.writeFileSync(path.join(oldDir, "site", "ticket-5.html"), "<p>a page from before</p><!-- board-tools-report -->");
-  const env = { ...process.env, AETHERIS_BOARD: path.join(oldDir, "board.db"), BOARD_NOW: "2026-11-21T09:00:00+07:00" };
+  const env = cleanEnv({ AETHERIS_BOARD: path.join(oldDir, "board.db"), BOARD_NOW: "2026-11-21T09:00:00+07:00" });
   const run = (args) => { const o = spawnSync(process.execPath, ["--no-warnings", TOOL, ...args], { encoding: "utf8", env }); return { code: o.status, text: (o.stdout || "") + (o.stderr || "") }; };
   const listed = run(["list"]);
   expect("migration: an older board gets keys with the parent folder and numbers per project, in creation order", /^kantor-legacy-1 /m.test(listed.text) && /^kantor-legacy-2 /m.test(listed.text) && /^personal-other-1 /m.test(listed.text) && count(listed.text) === 3, listed.text);
@@ -537,6 +545,35 @@ let idIdea = null, idNext = null;
   run(["note", "kantor-legacy-1", "--text", "Catatan sesudah papan lama pindah ke kunci per proyek."]);
   expect("migration: the first write builds the one page and clears the old per-ticket pages", fs.existsSync(path.join(oldDir, "site", "data.js")) && !fs.existsSync(path.join(oldDir, "site", "ticket-5.html")));
   expect("migration: running again changes nothing", run(["list"]).text === listed.text);
+}
+
+// Claude sessions: every write made from inside a claude session records that session on the ticket, many to many
+// (projects-personal-7). The session comes from CLAUDE_CODE_SESSION_ID, which claude sets for the commands it runs.
+{
+  const A = "11111111-2222-4333-8444-555555555555";
+  const B = "66666666-7777-4888-9999-000000000000";
+  const idea = (title) => file({ title, status: "idea", summary: "Tiket untuk menguji pencatatan sesi claude yang menulis ke papan ini." });
+  const keyOf = (out) => (out.text.match(/^added (\S+)/m) || [])[1];
+  const k1 = keyOf(tool(["add", "--dir", BLOG, "--file", idea("Tiket sesi pertama untuk uji")], { session: A }));
+  const k2 = keyOf(tool(["add", "--dir", BLOG, "--file", idea("Tiket sesi kedua untuk uji")], { session: A }));
+  const writes = [
+    tool(["note", k1, "--text", "Catatan ini datang dari sesi claude kedua."], { session: B, now: "2026-11-12T09:00:00+07:00" }),
+    tool(["note", k1, "--text", "Catatan lagi dari sesi claude pertama."], { session: A, now: "2026-11-13T09:00:00+07:00" }),
+    tool(["note", k2, "--text", "Catatan yang tidak datang dari sesi claude."]),
+    tool(["note", k2, "--text", "Catatan dengan ID sesi yang rusak."], { session: "x'); DROP TABLE tickets; --" }),
+  ];
+  expect("sessions: every write in this check went through", writes.every((w) => w.code === 0), writes.map((w) => w.text.trim()).join(" | "));
+  const all = JSON.parse(tool(["export"]).text).tickets;
+  const s1 = (all.find((t) => t.key === k1) || {}).sessions || [];
+  const s2 = (all.find((t) => t.key === k2) || {}).sessions || [];
+  expect("sessions: both tickets were added", Boolean(k1 && k2), `${k1} ${k2}`);
+  expect("sessions: a ticket written from two claude sessions lists both", s1.map((s) => s.id).sort().join() === [A, B].sort().join(), JSON.stringify(s1));
+  expect("sessions: one session that wrote to two tickets is listed on both", s2.length === 1 && s2[0].id === A && s1.some((s) => s.id === A), JSON.stringify(s2));
+  const a1 = s1.find((s) => s.id === A) || {};
+  expect("sessions: writing again from the same session keeps one entry and moves its last time",
+    s1.filter((s) => s.id === A).length === 1 && String(a1.first_at).startsWith("2026-11-10") && String(a1.last_at).startsWith("2026-11-13"), JSON.stringify(a1));
+  expect("sessions: a write outside claude, or with a malformed session id, records nothing", s2.length === 1);
+  expect("sessions: every exported ticket carries a session list, empty when none", all.every((t) => Array.isArray(t.sessions)) && all.some((t) => t.sessions.length === 0));
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });
