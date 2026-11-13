@@ -379,7 +379,7 @@ try {
   const menuHeading = () => browser.evaluate(`(() => { const h = document.querySelector("[data-palette-heading]"); return h && !h.hidden ? h.textContent.trim() : ""; })()`);
   const marks = () => browser.evaluate(`[...document.querySelectorAll("[data-palette-list] [role=option]")].map((o) => (o.querySelector("[data-label]") || o).textContent.trim() + ":" + [o.querySelector("[data-current]") ? "current" : "", o.querySelector("[data-default]") ? "default" : ""].filter(Boolean).join(",")).join("|")`);
   const fabName = () => browser.evaluate(`(() => { const b = document.querySelector(".fab"); return b ? b.innerText.replace(/\\s+/g, " ").trim() : ""; })()`);
-  const SHOW_ALL = ["Project: All projects", "Date: Any date", "Sort: Updated", "Order: descending", "Theme: System"];
+  const SHOW_ALL = ["Project: All projects", "Date: Any date", "Sort: Updated", "Order: descending", "Where were we", "Daily update", "Theme: System"];
   await browser.viewport(1280, 900);
   await browser.evaluate(`localStorage.removeItem("board-filters")`);
   await openBoard(path.join(site, "index.html"));
@@ -514,7 +514,7 @@ try {
   report("Enter on a ticket opens it", (await browser.evaluate(`location.hash`)) === "#work-beta-1");
 
   await ctrlSlash();
-  report("on a ticket page the menu offers the way back and the theme", JSON.stringify(await menuLabels()) === JSON.stringify(["Back to the board", "Theme: System"]), await menuLabels());
+  report("on a ticket page the menu offers the way back, the two summaries and the theme", JSON.stringify(await menuLabels()) === JSON.stringify(["Back to the board", "Where were we", "Daily update", "Theme: System"]), await menuLabels());
   await escape();
   report("the first Escape only closes the menu", !(await menuOpen()) && (await browser.evaluate(`location.hash`)) === "#work-beta-1");
   await escape();

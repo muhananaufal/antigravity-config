@@ -1148,6 +1148,14 @@ const PAGE_STYLE = `<style id="page-style">
   /* The command menu sits high on the screen like a search box; the chosen option uses the pressed-chip colours. */
   dialog.palette { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); padding: 12px; width: min(560px, calc(100vw - 2rem)); margin-top: 12vh; }
   dialog.palette::backdrop { background: rgb(0 0 0 / .45); }
+  dialog.recap { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); padding: 20px; width: min(640px, calc(100vw - 2rem)); box-sizing: border-box; }
+  dialog.recap::backdrop { background: rgb(0 0 0 / .45); }
+  dialog.recap h3 { margin: 0 0 12px; }
+  dialog.recap textarea { display: block; width: 100%; box-sizing: border-box; font: 14px/1.5 var(--mono); color: var(--ink); background: var(--canvas); border: 1px solid var(--muted); border-radius: 12px; padding: 12px; resize: vertical; }
+  dialog.recap textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  dialog.recap .recap-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+  dialog.recap .recap-foot span { margin-right: auto; color: var(--muted); }
+  dialog.recap button { min-height: 44px; }
   dialog.palette input { width: 100%; box-sizing: border-box; font: 500 16px var(--body); color: var(--ink); background: var(--canvas); border: 1px solid var(--muted); border-radius: 12px; padding: 12px 14px; }
   dialog.palette input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   dialog.palette ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: min(360px, 50vh); overflow-y: auto; }
@@ -1903,6 +1911,143 @@ const PALETTE_SCRIPT = `<script id="palette-script">
   function choices(title, items, current, pick, fallback) {
     return { title: title, options: items.map(function (item) { return { label: item[1], current: item[0] === current, standard: item[0] === fallback, run: function () { pick(item[0]); } }; }) };
   }
+  // "Where were we" and "Daily update" (personal-aether-board-15): text built from the board alone, to read and to paste,
+  // without opening a claude session. The text is Indonesian because it is pasted to the people the owner works with.
+  var NL = String.fromCharCode(10);
+  function recapProjects() {
+    var data = window.__board;
+    var seen = {};
+    var out = [];
+    Object.keys(data ? data.tickets : {}).forEach(function (key) {
+      var r = data.tickets[key].recap;
+      if (r && !seen[r.project]) { seen[r.project] = true; out.push([r.project, r.label]); }
+    });
+    return out.sort(function (a, b) { return a[1] < b[1] ? -1 : 1; });
+  }
+  function recapOf(project) {
+    var data = window.__board;
+    return Object.keys(data.tickets).map(function (key) {
+      var r = data.tickets[key].recap;
+      return r && r.project === project ? Object.assign({ key: key }, r) : null;
+    }).filter(Boolean);
+  }
+  var sameDay = function (iso) {
+    if (!iso) return false;
+    var a = new Date(iso);
+    var b = new Date();
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  };
+  var inColumn = function (rows, names) { return rows.filter(function (r) { return names.indexOf(r.column) !== -1; }); };
+  var waitsFor = function (r) {
+    if (r.questions.length) return "menunggu jawaban: " + r.questions.join(" / ");
+    return r.status === "review" ? "menunggu dicek" : "ada keputusan agen yang belum dilihat";
+  };
+  function whereText(project, label) {
+    var all = recapOf(project);
+    var doing = inColumn(all, ["doing"]);
+    var waiting = inColumn(all, ["waiting", "review"]);
+    var ready = inColumn(all, ["ready"]);
+    if (!doing.length && !waiting.length && !ready.length) return "Tidak ada yang berjalan di " + label + ".";
+    var lines = [];
+    if (doing.length) {
+      lines.push("Sedang dikerjakan:");
+      doing.forEach(function (r) {
+        lines.push("- " + r.key + "  " + r.title);
+        r.done_when.slice(0, 3).forEach(function (item) { lines.push("    selesai kalau: " + item); });
+        if (r.done_when.length > 3) lines.push("    dan " + (r.done_when.length - 3) + " kriteria lain di tiketnya");
+      });
+    }
+    if (waiting.length) {
+      lines.push("Menunggu kamu:");
+      waiting.forEach(function (r) { lines.push("- " + r.key + "  " + r.title + " (" + waitsFor(r) + ")"); });
+    }
+    if (ready.length) {
+      lines.push("Siap dikerjakan:");
+      ready.forEach(function (r) { lines.push("- " + r.key + "  " + r.title); });
+    }
+    var open = doing.concat(waiting, ready);
+    var noted = open.filter(function (r) { return r.note; }).sort(function (a, b) { return a.note.at < b.note.at ? 1 : -1; })[0];
+    if (noted) { lines.push("Catatan terakhir:"); lines.push("- " + noted.key + ": " + noted.note.text); }
+    var resumable = open.filter(function (r) { return r.sessions > 0; });
+    if (resumable.length) {
+      lines.push("Sesi claude yang bisa dilanjutkan:");
+      resumable.forEach(function (r) { lines.push("- " + r.key + ": " + r.sessions + " sesi, dari menu di halaman tiketnya"); });
+    }
+    return lines.join(NL);
+  }
+  function dailyText(project, label) {
+    var all = recapOf(project);
+    var done = all.filter(function (r) { return r.status === "done" && sameDay(r.done_at); });
+    var doing = inColumn(all, ["doing"]);
+    var waiting = inColumn(all, ["waiting", "review"]);
+    if (!done.length && !doing.length && !waiting.length) return "Tidak ada yang berjalan di " + label + " hari ini.";
+    var titles = function (rows, tail) { return rows.length ? rows.map(function (r) { return "- " + r.title + (tail ? ": " + tail(r) : ""); }) : ["- (tidak ada)"]; };
+    var today = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+    return ["Update " + today + " · " + label, "Selesai hari ini:"].concat(titles(done), ["Sedang dikerjakan:"], titles(doing), ["Menunggu:"], titles(waiting, waitsFor)).join(NL);
+  }
+  function showRecap(title, text) {
+    var d = document.querySelector("dialog[data-recap]");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.className = "recap";
+      d.setAttribute("data-recap", "");
+      d.setAttribute("aria-labelledby", "recap-title");
+      var h = document.createElement("h3");
+      h.id = "recap-title";
+      h.setAttribute("data-recap-title", "");
+      var box = document.createElement("textarea");
+      box.readOnly = true;
+      box.rows = 14;
+      box.setAttribute("data-recap-text", "");
+      box.setAttribute("aria-labelledby", "recap-title");
+      var foot = document.createElement("div");
+      foot.className = "recap-foot";
+      var status = document.createElement("span");
+      status.setAttribute("data-recap-status", "");
+      status.setAttribute("role", "status");
+      var copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "chip";
+      copy.textContent = "Copy";
+      copy.setAttribute("data-recap-copy", "");
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "chip";
+      close.textContent = "Close";
+      // Copying can be refused (a page opened from disk, an old browser): the text is then selected for a manual copy.
+      copy.addEventListener("click", function () {
+        var done = function (ok) { status.textContent = ok ? "Copied." : "Select the text and copy it."; if (!ok) { box.focus(); box.select(); } };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(function () { done(true); }, function () { done(false); });
+        else done(false);
+      });
+      close.addEventListener("click", function () { d.close(); });
+      foot.appendChild(status);
+      foot.appendChild(copy);
+      foot.appendChild(close);
+      d.appendChild(h);
+      d.appendChild(box);
+      d.appendChild(foot);
+      document.body.appendChild(d);
+    }
+    d.querySelector("[data-recap-title]").textContent = title;
+    d.querySelector("[data-recap-text]").value = text;
+    d.querySelector("[data-recap-status]").textContent = "";
+    d.showModal();
+  }
+  function recapEntries(out) {
+    var projects = recapProjects();
+    if (!projects.length) return;
+    var view = onTicket() && window.__board ? window.__board.tickets[decodeURIComponent(location.hash.slice(1))] : null;
+    var here = view && view.recap ? view.recap.project : projects.length === 1 ? projects[0][0] : null;
+    [["Where were we", "tadi sampai mana lanjut ringkasan proyek", whereText], ["Daily update", "update harian standup laporan kabar", dailyText]].forEach(function (entry) {
+      var go = function (project) {
+        var label = (projects.filter(function (p) { return p[0] === project; })[0] || [project, project])[1];
+        showRecap(entry[0] + " · " + label, entry[2](project, label));
+      };
+      if (here) out.push({ label: entry[0], words: entry[1], run: function () { go(here); } });
+      else out.push({ label: entry[0], words: entry[1], open: function () { return choices(entry[0] + ": which project", projects, null, go); } });
+    });
+  }
   // Every setting shows its current value, so what is active can be read in the menu itself (owner, 2026-11-12).
   function settings() {
     var out = [];
@@ -1946,6 +2091,7 @@ const PALETTE_SCRIPT = `<script id="palette-script">
       out.push({ label: "Sort: " + s.sortLabel, words: "urutkan urutan", open: function () { return choices("Sort by", f.sorts(), s.sort, f.setSort, f.defaults.sort); } });
       out.push({ label: "Order: " + (s.dir === "asc" ? "ascending" : "descending"), words: "balik arah urutkan urutan terbalik", open: function () { return choices("Order", [["desc", "Descending"], ["asc", "Ascending"]], s.dir, f.setDir, f.defaults.dir); } });
     }
+    recapEntries(out);
     out.push({ label: "Theme: " + themeNow(), words: "tema terang gelap sistem", open: function () {
       // System is the theme a page starts with when nothing is stored.
       return choices("Theme", THEMES, themeNow().toLowerCase(), function (value) { var button = document.querySelector('[data-theme-set="' + value + '"]'); if (button) button.click(); }, "system");
@@ -2117,6 +2263,11 @@ function ticketView(t, followers) {
     // For the command menu: one "Resume" entry per session when Aether Board serves the board (projects-personal-7).
     sessions: (t.sessions || []).map((s) => ({ id: s.id, first_at: s.first_at, last_at: s.last_at })),
     branch: t.branch || "",
+    // For "Where were we" and "Daily update" in the command menu (personal-aether-board-15): plain text, never HTML.
+    recap: { project: t.project, label: `${t.group} / ${t.name}`, title: t.title, status: t.status, column: columnOf(t), done_when: t.done_when || [],
+      questions: (t.decisions || []).filter(isPending).map((d) => d.question), sessions: (t.sessions || []).length,
+      note: (t.history || []).filter((h) => h.note).map((h) => ({ at: h.at, text: h.note })).pop() || null,
+      done_at: ((t.history || []).filter((h) => h.to === "done").pop() || {}).at || "" },
     body: ticketSections(t, followers),
   };
 }
