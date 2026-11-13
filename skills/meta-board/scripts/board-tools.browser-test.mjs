@@ -646,6 +646,7 @@ try {
   report("opened from disk, the board marks no ticket as running", (await terminalMarks()) === "", await terminalMarks());
   // Stands in for Aether Board: the board's files at /board/, and /api/sessions answering from `running`.
   let running = true;
+  let waitingNow = false; // a claude of the ticket asks the owner for permission (aether-board-17)
   const served = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://x");
     if (url.pathname === "/api/sessions") {
@@ -653,11 +654,11 @@ try {
       if (url.searchParams.get("ticket") === "work-alpha-2") {
         res.end(JSON.stringify({ ticket: "work-alpha-2", sessions: [
           { id: S1, found: true, label: "rapikan menu slash di board", active: false },
-          { id: S2, found: true, label: "riset tarif freelance", active: running } ] }));
+          { id: S2, found: true, label: "riset tarif freelance", active: running, state: waitingNow ? "waiting" : "working" } ] }));
       } else if (url.searchParams.get("ticket")) {
         res.end(JSON.stringify({ ticket: url.searchParams.get("ticket"), sessions: [] }));
       } else {
-        res.end(JSON.stringify({ tickets: { "work-alpha-2": { count: 2, active: running } } }));
+        res.end(JSON.stringify({ tickets: { "work-alpha-2": { count: 2, active: running, waiting: waitingNow } } }));
       }
       return;
     }
@@ -677,8 +678,17 @@ try {
       && await browser.evaluate(`(() => { const m = document.querySelector('[data-slot="meta"] [data-terminal-mark]'); return Boolean(m) && /claude active/i.test(m.textContent); })()`), await terminalMarks());
     await ctrlSlash();
     const labels = await until(async () => (await menuLabels()).some((l) => /rapikan/.test(l)), 4) ? await menuLabels() : await menuLabels();
-    report("served at /board/, a ticket's menu offers each of its sessions, then a new claude", JSON.stringify(labels.slice(0, 4)) === JSON.stringify(
-      ["Back to the board", "Resume: riset tarif freelance · active", "Resume: rapikan menu slash di board", "New claude for this ticket"]), labels);
+    report("served at /board/, a ticket's menu offers each of its sessions, a new claude, and closing idle tabs", JSON.stringify(labels.slice(0, 5)) === JSON.stringify(
+      ["Back to the board", "Resume: riset tarif freelance · active", "Resume: rapikan menu slash di board", "New claude for this ticket", "Close idle terminal tabs"]), labels);
+    await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "tutup tab"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    await enter();
+    report("choosing to close idle tabs goes to the terminal page, which asks first", await until(async () => (await browser.evaluate("location.pathname + location.search")) === "/?ticket=work-alpha-2&close=idle", 6), await browser.evaluate("location.href"));
+    await browser.send("Page.navigate", { url: servedTicket });
+    await drawn(`Boolean(window.__board) && Boolean(document.querySelector('[data-slot="meta"] li'))`);
+    await until(async () => (await terminalMarks()) === "ticket-page", 8);
+    await ctrlSlash();
+    await until(async () => (await menuLabels()).some((l) => /rapikan/.test(l)), 4);
     await browser.evaluate(`(() => { const input = document.querySelector("[data-palette-input]"); input.value = "rapikan"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
     await sleep(150);
     await enter();
@@ -691,6 +701,13 @@ try {
     report("served at /board/, only the card with a claude running is marked active", cardMarked, await terminalMarks());
     report("the card mark reads as a pill", await browser.evaluate(`(() => { const m = document.querySelector('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]');
       return Boolean(m) && m.classList.contains("pill") && /active/i.test(m.textContent); })()`));
+
+    const cardMark = () => browser.evaluate(`(() => { const m = document.querySelector('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]'); return m ? m.className + "|" + m.textContent : ""; })()`);
+    waitingNow = true;
+    report("a claude waiting for the owner turns the card's mark yellow and says so", await until(async () => (await cardMark()) === "pill warn|claude waiting for you", 10), await cardMark());
+    report("there is still one mark on the card, not two", (await browser.evaluate(`document.querySelectorAll('a.ticket[data-key="work-alpha-2"] [data-terminal-mark]').length`)) === 1);
+    waitingNow = false;
+    report("once answered, the mark goes back to active", await until(async () => (await cardMark()) === "pill ok|active", 10), await cardMark());
 
     running = false;
     const cleared = await until(async () => (await terminalMarks()) === "", 10);

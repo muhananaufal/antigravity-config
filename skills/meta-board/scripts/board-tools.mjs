@@ -1765,28 +1765,35 @@ const TERMINAL_SCRIPT = `<script id="terminal-script">
   var details = {};  // ticket key: [{ id, label, active }]
   var currentKey = function () { var key = decodeURIComponent(location.hash.slice(1)); return key && key !== "board" ? key : ""; };
   window.__aetherTerminal = { sessions: function (key) { return details[key] || []; } };
-  function mark(text) {
-    var pill = document.createElement("span");
-    pill.className = "pill ok";
-    pill.setAttribute("data-terminal-mark", "");
-    pill.textContent = text;
-    return pill;
+  // What a ticket's claude sessions are doing: "waiting" (a claude asks the owner for permission; yellow, as everything
+  // that waits for the owner is), "active" (one is running), or nothing (aether-board-17).
+  function stateOf(key) {
+    var s = summary[key] || {};
+    var d = details[key] || [];
+    if (s.waiting || d.some(function (x) { return x.state === "waiting"; })) return "waiting";
+    if (s.active || d.some(function (x) { return x.active; })) return "active";
+    return "";
+  }
+  // Keeps one mark in the holder saying the text, or none when the text is empty.
+  function setMark(holder, state, text, make) {
+    var shown = holder.querySelector("[data-terminal-mark]");
+    if (!text) { if (shown) (shown.closest("[data-terminal-row]") || shown).remove(); return; }
+    if (!shown) { shown = document.createElement("span"); shown.setAttribute("data-terminal-mark", ""); make(shown); }
+    shown.className = "pill " + (state === "waiting" ? "warn" : "ok");
+    if (shown.textContent !== text) shown.textContent = text;
   }
   function paint() {
     document.querySelectorAll("a.ticket[data-key]").forEach(function (card) {
-      var running = Boolean((summary[card.getAttribute("data-key")] || {}).active);
-      var shown = card.querySelector("[data-terminal-mark]");
       var pills = card.querySelector(".pills");
-      if (running && !shown && pills) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(mark("active")); }
-      else if (!running && shown) shown.remove();
+      if (!pills) return;
+      var state = stateOf(card.getAttribute("data-key"));
+      setMark(pills, state, state === "waiting" ? "claude waiting for you" : state, function (pill) { pills.appendChild(document.createTextNode(" ")); pills.appendChild(pill); });
     });
     var meta = document.querySelector('[data-slot="meta"]');
     if (meta && !meta.hidden) {
-      var key = currentKey();
-      var running = Boolean((summary[key] || {}).active) || (details[key] || []).some(function (s) { return s.active; });
-      var shown = meta.querySelector("[data-terminal-mark]");
-      if (running && !shown) { var row = document.createElement("li"); row.appendChild(mark("Claude active")); meta.appendChild(row); }
-      else if (!running && shown) shown.parentNode.remove();
+      var state = stateOf(currentKey());
+      setMark(meta, state, state === "waiting" ? "Claude waiting for you" : state ? "Claude active" : "", function (pill) {
+        var row = document.createElement("li"); row.setAttribute("data-terminal-row", ""); row.appendChild(pill); meta.appendChild(row); });
     }
   }
   function getJson(url) {
@@ -1897,12 +1904,15 @@ const PALETTE_SCRIPT = `<script id="palette-script">
       var known = window.__aetherTerminal.sessions(ticketKey);
       ((view && view.sessions) || []).slice().sort(function (a, b) { return a.last_at < b.last_at ? 1 : a.last_at > b.last_at ? -1 : 0; }).forEach(function (s) {
         var info = known.filter(function (k) { return k.id === s.id; })[0] || {};
-        out.push({ label: "Resume: " + (info.label || "session " + s.id.slice(0, 8)) + (info.active ? " · active" : ""),
+        out.push({ label: "Resume: " + (info.label || "session " + s.id.slice(0, 8)) + (info.state === "waiting" ? " · waiting for you" : info.active ? " · active" : ""),
           words: "lanjut lanjutkan sesi claude resume terminal", run: function () {
             location.href = "/?ticket=" + encodeURIComponent(ticketKey) + "&session=" + encodeURIComponent(s.id); } });
       });
       out.push({ label: "New claude for this ticket", words: "terminal buka tab claude baru sesi",
         run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey); } });
+      // Tabs of this ticket whose claude has exited pile up; the terminal page names them and asks first (aether-board-6).
+      if ((view && view.sessions || []).length) out.push({ label: "Close idle terminal tabs", words: "tutup tab terminal bersih rapikan",
+        run: function () { location.href = "/?ticket=" + encodeURIComponent(ticketKey) + "&close=idle"; } });
     }
     if (f) {
       var s = f.read();
