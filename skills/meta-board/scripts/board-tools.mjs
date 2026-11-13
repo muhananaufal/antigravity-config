@@ -1795,6 +1795,16 @@ const TERMINAL_SCRIPT = `<script id="terminal-script">
       setMark(meta, state, state === "waiting" ? "Claude waiting for you" : state ? "Claude active" : "", function (pill) {
         var row = document.createElement("li"); row.setAttribute("data-terminal-row", ""); row.appendChild(pill); meta.appendChild(row); });
     }
+    // A linked document is a file:/// link, which only opens from this laptop's disk. Aether Board serves the n-th
+    // link of a ticket at /files/<key>/<n>, so from the phone the same link opens there (aether-board-8).
+    var ticketKey = currentKey();
+    if (ticketKey) document.querySelectorAll("#links li").forEach(function (item, index) {
+      var link = item.querySelector('a[href^="file:"]');
+      if (!link) return;
+      link.setAttribute("href", "/files/" + encodeURIComponent(ticketKey) + "/" + (index + 1));
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener");
+    });
   }
   function getJson(url) {
     return fetch(url, { cache: "no-store" }).then(function (res) { return res.ok ? res.json() : null; }).catch(function () { return null; });

@@ -635,7 +635,12 @@ try {
   const S2 = "66666666-7777-4888-9999-000000000000";
   tool(["session", "work-alpha-2", "--id", S1], "2026-11-22T14:00:00+07:00");
   tool(["session", "work-alpha-2", "--id", S2], "2026-11-22T15:00:00+07:00");
+  // Linked documents (aether-board-8): from disk they are file:/// links; served by Aether Board they open at /files/<key>/<n>.
+  tool(["link", "work-alpha-2", "--label", "Acuan di web", "--target", "https://example.com/acuan"], "2026-11-22T15:10:00+07:00");
+  tool(["link", "work-alpha-2", "--label", "Laporan swipe", "--target", "C:/Dokumen Uji/laporan swipe.html"], "2026-11-22T15:20:00+07:00");
+  const docLinks = () => browser.evaluate(`[...document.querySelectorAll('#links li a')].map((a) => a.getAttribute("href"))`);
   await openTicket(site, "work-alpha-2");
+  report("opened from disk, a linked document stays a file link", JSON.stringify(await docLinks()) === JSON.stringify(["https://example.com/acuan", "file:///C:/Dokumen%20Uji/laporan%20swipe.html"]), JSON.stringify(await docLinks()));
   report("a ticket page carries no Open in terminal link under its title", await browser.evaluate(`!document.querySelector('[data-slot="meta"] a[href^="/?ticket="]')`));
   report("a ticket page shows its claude sessions in its info row", await browser.evaluate(`/Claude\\s*2 sessions/.test(document.querySelector('[data-slot="meta"]').textContent)`));
   const terminalMarks = () => browser.evaluate(`[...document.querySelectorAll("[data-terminal-mark]")].map((m) => {
@@ -674,6 +679,8 @@ try {
     await browser.send("Page.navigate", { url: servedTicket });
     await drawn(`Boolean(window.__board) && Boolean(document.querySelector('[data-slot="meta"] li'))`);
     const pageMarked = await until(async () => (await terminalMarks()) === "ticket-page", 8);
+    report("served at /board/, a linked document opens through /files/<key>/<n>; a web link is left alone",
+      JSON.stringify(await docLinks()) === JSON.stringify(["https://example.com/acuan", "/files/work-alpha-2/2"]), JSON.stringify(await docLinks()));
     report("served at /board/, a ticket with a claude running says so in its info row", pageMarked
       && await browser.evaluate(`(() => { const m = document.querySelector('[data-slot="meta"] [data-terminal-mark]'); return Boolean(m) && /claude active/i.test(m.textContent); })()`), await terminalMarks());
     await ctrlSlash();
