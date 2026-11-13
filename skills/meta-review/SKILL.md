@@ -67,7 +67,16 @@ Tanda diberikan menurut **jenis perubahan dan path-nya**, bukan menurut seberapa
 
 **Pola yang ditiru:** setiap langkah yang menambah kode baru menyebut implementasi sejenis di repo yang ditiru, dengan berkas dan barisnya. Pola ini sudah disebut di panel (`skills/meta-panel/SKILL.md` bagian 0c butir 2); walkthrough menunjukkan apakah kodenya memang mengikutinya. Menyimpang dari pola → disebut terang beserta alasannya.
 
-**Panjang:** perubahan kecil cukup tiga sampai lima langkah alur. Perubahan besar boleh lebih panjang tetapi tetap di chat; halaman review terpisah belum dipakai.
+**Panjang:** perubahan kecil cukup tiga sampai lima langkah alur.
+
+**Di mana walkthrough ditulis** (keputusan user 13 November 2026, tiket `personal-aether-board-11`):
+
+| Pekerjaan | Walkthrough |
+| :--- | :--- |
+| Punya tiket papan yang masuk `review` | **Dokumen**, dibuat lewat `skills/meta-prd/SKILL.md` (`doc-tools new`, `check`, render), di folder dokumen proyek: `.docs/<proyek>/<proyek>-review-<kunci tiket>.html`. Satu berkas per tiket. Sesudah ditulis, tautkan ke tiketnya (`board link <kunci> --label "Walkthrough review" --target <path>`) supaya terbuka dari halaman tiket, termasuk dari HP. Di chat cukup ringkasan tiga sampai lima baris dan path lengkap berkasnya. |
+| Tanpa tiket (perubahan kecil, proyek tanpa papan) | Di chat, dengan format di atas. |
+
+Walkthrough DILARANG ditulis ke dalam repo proyek (ia catatan kerja, bukan bagian produk yang dilihat rekan tim di pull request) dan DILARANG ditinggal di folder sementara (scratchpad, `%TEMP%`): tautan di tiket harus tetap hidup setelah sesinya berakhir. Diff tidak disalin ke dokumen; ia dibaca dari halaman tiket ("View changes") atau `git diff`.
 
 ---
 
@@ -103,7 +112,7 @@ Tanda diberikan menurut **jenis perubahan dan path-nya**, bukan menurut seberapa
 
 **Saat menerima umpan balik dari user:** ikuti `AGENTS.md` §5.10 (baca, nyatakan ulang, verifikasi, nilai, jawab, perbaiki satu per satu). Jawab **per butir** dengan nomor yang sama: apa yang diubah, di `berkas:baris` mana, dan bukti (test atau perintah). Butir yang tidak disetujui dijawab dengan alasan teknis, bukan diam-diam dilewati.
 
-**Review ulang hanya menampilkan perubahan sejak review terakhir.** Sebut rentang commit-nya (`git diff <commit review terakhir>..HEAD`) dan susun walkthrough pendek hanya untuk bagian itu, dengan butir umpan balik yang dijawab di tiap langkah. User tidak perlu membaca ulang semuanya.
+**Review ulang hanya menampilkan perubahan sejak review terakhir.** Sebut rentang commit-nya (`git diff <commit review terakhir>..HEAD`) dan susun walkthrough pendek hanya untuk bagian itu, dengan butir umpan balik yang dijawab di tiap langkah. User tidak perlu membaca ulang semuanya. Bila walkthrough-nya berupa dokumen (§1), review ulang ditulis sebagai **bagian baru di berkas yang sama** ("Review ulang <tanggal>", dengan rentang commit-nya), di bawah bagian sebelumnya; bagian lama DILARANG ditimpa atau dihapus, dan tiket tetap punya satu tautan.
 
 ---
 

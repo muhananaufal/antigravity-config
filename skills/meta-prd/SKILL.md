@@ -82,6 +82,7 @@ flowchart TD
    | Laporan | `<proyek>-<topik>-report.html` | `hris-audit-izin-report.html` |
    | Handover | `<proyek>-handover-<YYYY-MM-DD>-<topik>.html` | `hris-handover-2026-11-10-reimbursement.html` |
    | Swipe | `<proyek>-swipe-<YYYY-MM-DD>-<cakupan>.html` | `hris-swipe-2026-11-10-reimbursement.html` |
+   | Walkthrough review | `<proyek>-review-<kunci tiket>.html` (satu per tiket; review ulang jadi bagian baru, `skills/meta-review/SKILL.md` §1) | `hris-review-devivace-hris-12.html` |
    | Runbook | `<proyek>-runbook.html` (satu per sistem) | `hris-runbook.html` |
    | Panduan pakai | `<proyek>-<fitur>-guide.html` | `hris-reimbursement-guide.html` |
    | Catatan rilis | `<proyek>-release-<YYYY-MM-DD>.html` | `hris-release-2026-11-10.html` |
