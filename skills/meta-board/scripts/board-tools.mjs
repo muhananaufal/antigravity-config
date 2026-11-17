@@ -1223,7 +1223,7 @@ window.__initBoard = function () {
   function firstOf(date) { return date.slice(0, 7) + "-01"; }
   function show(date) { var p = date.split("-").map(Number); return p[2] + " " + SHORT[p[1] - 1] + " " + p[0]; }
 
-  var state = { project: "", field: "created", from: "", to: "", title: "", sort: "updated", dir: "desc" };
+  var state = { project: "", folders: "", field: "created", from: "", to: "", title: "", sort: "updated", dir: "desc" };
   var searchBox = bar.querySelector("[data-title-search]");
   var sortDir = bar.querySelector("[data-sort-dir]");
   var PAGE = ${PAGE_SIZE};
@@ -1325,6 +1325,17 @@ window.__initBoard = function () {
   }
   var projectPicker = makePicker(bar.querySelector("[data-project-picker]"), function (value) { state.project = value; apply(); });
   var sortPicker = makePicker(bar.querySelector("[data-sort-picker]"), function (value) { state.sort = value; apply(); });
+  // Folders (gemini-config-22): a hidden folder's tickets are left out while the project filter is on "All projects",
+  // so the board can be narrowed to the folders being worked on. Choosing one project still shows it, whatever its folder.
+  var knownFolders = (bar.getAttribute("data-folders") || "").split("/").filter(Boolean);
+  var hiddenFolders = [];
+  function setFolder(name, shown) {
+    var list = state.folders.split("/").filter(function (other) { return other !== "" && other !== name; });
+    if (!shown) list.push(name);
+    state.folders = list.join("/");
+    apply();
+  }
+  function showAllFolders() { state.folders = ""; apply(); }
   var openButton = bar.querySelector("[data-range-open]");
   var dialog = document.querySelector("dialog[data-range]");
   // Which date the range filters on is chosen inside the dialog, next to the range itself, and applied with it.
@@ -1343,6 +1354,9 @@ window.__initBoard = function () {
     var to = state.to || state.from;
     projectPicker.choose(state.project);
     projectPicker.open.setAttribute("aria-pressed", String(state.project !== ""));
+    // A saved folder that is no longer on the board is forgotten here.
+    hiddenFolders = state.folders.split("/").filter(function (name, at, list) { return name !== "" && knownFolders.indexOf(name) !== -1 && list.indexOf(name) === at; }).sort();
+    state.folders = hiddenFolders.join("/");
     openButton.textContent = state.from ? (state.field === "updated" ? "Updated: " : "Created: ") + (to === state.from ? show(state.from) : show(state.from) + " – " + show(to)) : "Any date";
     if (!SORTS[state.sort]) state.sort = "updated";
     if (state.dir !== "asc") state.dir = "desc";
@@ -1356,7 +1370,7 @@ window.__initBoard = function () {
       var date = el.getAttribute("data-" + state.field) || "";
       var heading = el.querySelector("h4");
       var title = heading ? heading.textContent.toLowerCase() : "";
-      var inProject = state.project === "" || el.getAttribute("data-project") === state.project;
+      var inProject = state.project === "" ? hiddenFolders.indexOf(el.getAttribute("data-group")) === -1 : el.getAttribute("data-project") === state.project;
       var inRange = !state.from || (date >= state.from && date <= to);
       // Every word typed must appear in the title, in any order.
       var inTitle = wanted.every(function (word) { return title.indexOf(word) !== -1; });
@@ -1384,7 +1398,7 @@ window.__initBoard = function () {
     });
     // WCAG 2.2 4.1.3: a changed filter announces how many tickets are shown, without moving focus.
     // The first draw (and a reload, which restores the same filter) stays silent; only a change is news.
-    var filterNow = JSON.stringify([state.project, state.field, state.from, state.to, wanted.join(" ")]);
+    var filterNow = JSON.stringify([state.project, state.folders, state.field, state.from, state.to, wanted.join(" ")]);
     if (lastFilter !== null && filterNow !== lastFilter) {
       var shownCount = columns.reduce(function (sum, col) { return sum + Number(col.querySelector("[data-count]").textContent); }, 0);
       var status = document.querySelector("[data-board-status]");
@@ -1471,12 +1485,15 @@ window.__initBoard = function () {
   var labelOf = function (list, value) { for (var i = 0; i < list.length; i++) if (list[i][0] === value) return list[i][1]; return value; };
   window.__boardFilters = {
     read: function () {
-      return { project: state.project, projectLabel: labelOf(optionsOf("[data-project-picker]"), state.project), title: state.title, from: state.from,
+      return { project: state.project, projectLabel: labelOf(optionsOf("[data-project-picker]"), state.project), hiddenFolders: hiddenFolders.slice(), title: state.title, from: state.from,
         dateLabel: openButton.textContent, sort: state.sort, sortLabel: labelOf(optionsOf("[data-sort-picker]"), state.sort), dir: state.dir };
     },
     projects: function () { return optionsOf("[data-project-picker]"); },
     sorts: function () { return optionsOf("[data-sort-picker]"); },
     setProject: function (value) { state.project = value; apply(); },
+    folders: function () { return knownFolders.slice(); },
+    setFolder: setFolder,
+    showAllFolders: showAllFolders,
     setTitle: function (value) { state.title = value; apply(); },
     setSort: function (value) { state.sort = value; apply(); },
     setDir: function (value) { state.dir = value; apply(); },
@@ -1520,7 +1537,7 @@ function boardCard(t) {
     ...mergedInto(t).map((branch) => `<span class="pill ok">Merged into ${esc(branch)}</span>`),
     // The claude sessions that worked on it (projects-personal-7); Aether Board adds "active" while one is running.
     (t.sessions || []).length ? `<span class="pill muted" data-sessions="${t.sessions.length}">${t.sessions.length} claude session${t.sessions.length > 1 ? "s" : ""}</span>` : ""].filter(Boolean).join(" ");
-  return `          <a class="card ticket" href="#${t.key}" data-project="${esc(t.project)}" data-created="${day(t.created_at)}" data-updated="${day(t.updated_at)}" data-id="${t.id}" data-key="${t.key}" data-num="${t.number}" data-ct="${Date.parse(t.created_at)}" data-ut="${Date.parse(t.updated_at)}">
+  return `          <a class="card ticket" href="#${t.key}" data-project="${esc(t.project)}" data-group="${esc(t.group)}" data-created="${day(t.created_at)}" data-updated="${day(t.updated_at)}" data-id="${t.id}" data-key="${t.key}" data-num="${t.number}" data-ct="${Date.parse(t.created_at)}" data-ut="${Date.parse(t.updated_at)}">
             <h4>${t.key} · ${say(t.title)}</h4>
             <p class="pills">${pills}</p>
             <p class="dates">Created ${showDate(t.created_at)} · Updated ${showDate(t.updated_at)}</p>
@@ -1573,7 +1590,9 @@ function boardFragments(tickets, projects) {
   // Written newest update first, which is also the order the page starts in.
   const recent = [...tickets].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
   const columns = COLUMNS.map(([key, title]) => boardColumn(title, recent.filter((t) => columnOf(t) === key))).join("\n");
-  return { filters: `      <div class="filters" data-board-filters>
+  // The parent folders (gemini-config-22), from the projects on the board, so a new folder shows up by itself.
+  const folders = [...new Set(projects.map((p) => p.grp))].sort().map((name) => esc(name)).join("/");
+  return { filters: `      <div class="filters" data-board-filters data-folders="${folders}">
         <div class="picker" data-project-picker>
           <button class="chip" type="button" data-picker-open data-project-open aria-haspopup="listbox" aria-expanded="false">All projects</button>
           <div class="picker-panel" data-picker-panel data-project-panel hidden>
@@ -2048,6 +2067,18 @@ const PALETTE_SCRIPT = `<script id="palette-script">
       else out.push({ label: entry[0], words: entry[1], open: function () { return choices(entry[0] + ": which project", projects, null, go); } });
     });
   }
+  // The folders of the board, each as "Hide <name>" or "Show <name>" (gemini-config-22). Marked "stay": run() keeps the
+  // menu on this list and draws it again, because hiding folders is rarely one choice.
+  function folderChoices() {
+    var f = filters();
+    var hidden = f.read().hiddenFolders;
+    var options = f.folders().map(function (name) {
+      var isHidden = hidden.indexOf(name) !== -1;
+      return { label: (isHidden ? "Show " : "Hide ") + name, stay: folderChoices, run: function () { f.setFolder(name, isHidden); } };
+    });
+    if (hidden.length) options.unshift({ label: "Show all folders", stay: folderChoices, run: f.showAllFolders });
+    return { title: hidden.length ? "Folders: " + hidden.length + " hidden" : "Folders: all shown", options: options };
+  }
   // Every setting shows its current value, so what is active can be read in the menu itself (owner, 2026-11-12).
   function settings() {
     var out = [];
@@ -2085,6 +2116,7 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     if (f) {
       var s = f.read();
       out.push({ label: "Project: " + s.projectLabel, words: "pilih proyek", open: function () { return choices("Project", f.projects(), s.project, f.setProject); } });
+      if (f.folders().length) out.push({ label: s.hiddenFolders.length ? "Folders: " + s.hiddenFolders.length + " hidden" : "Folders: all shown", words: "folder sembunyikan kecualikan exclude fokus tampilkan", open: folderChoices });
       out.push({ label: "Date: " + s.dateLabel, words: "rentang tanggal waktu", run: f.openDates });
       if (s.from) out.push({ label: "Clear the date range", words: "hapus tanggal", run: f.clearDates });
       if (s.title.trim()) out.push({ label: 'Clear the title filter "' + s.title.trim() + '"', words: "hapus judul cari", run: function () { f.setTitle(""); } });
@@ -2169,6 +2201,7 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     var option = options[active];
     if (!option) return;
     if (option.open) { sub = option.open(); input.value = ""; render(); input.focus(); return; }
+    if (option.stay) { var keep = active; option.run(); sub = option.stay(); input.value = ""; render(); choose(keep); input.focus(); return; }
     dialog.close();
     option.run();
   }
