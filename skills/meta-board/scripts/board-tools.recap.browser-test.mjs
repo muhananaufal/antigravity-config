@@ -50,6 +50,12 @@ add("alpha", "Impor karyawan dari Excel", { decisions: [{ question: "Baris ganda
 add("alpha", "Rapikan tabel klaim");
 tool(["set", "work-alpha-4", "--status", "doing"]);
 tool(["set", "work-alpha-4", "--status", "review", "--evidence", "node tests: semua lulus"]);
+// alpha also has a ticket accepted ten days ago: inside the last 30 days, outside the last 7 (gemini-config-23).
+const daysAgo = (n, hour) => { const d = new Date(Date.now() - n * 86400000); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+add("alpha", "Arsip lama dirapikan", {}, daysAgo(12, 9));
+tool(["set", "work-alpha-5", "--status", "doing"], daysAgo(11, 9));
+tool(["set", "work-alpha-5", "--status", "review", "--evidence", "node tests: semua lulus"], daysAgo(11, 15));
+tool(["set", "work-alpha-5", "--status", "done", "--words", "oke"], daysAgo(10, 10));
 // beta: its only ticket was accepted long ago, so nothing is running there.
 add("beta", "Laporan bulanan lama", {}, "2026-01-05T09:00:00+07:00");
 tool(["set", "work-beta-1", "--status", "doing"], "2026-01-06T09:00:00+07:00");
@@ -71,6 +77,14 @@ const shown = () => until(`Boolean(document.querySelector("dialog[data-recap]") 
 const recap = () => browser.evaluate(`(() => { const d = document.querySelector("dialog[data-recap]"); if (!d || !d.open) return null;
   const box = d.querySelector("[data-recap-text]"); return { title: d.querySelector("[data-recap-title]").textContent, text: box.value, readOnly: box.readOnly, copy: Boolean(d.querySelector("[data-recap-copy]")),
     wide: document.documentElement.scrollWidth > window.innerWidth + 2, tall: [...d.querySelectorAll("button")].every((b) => b.getBoundingClientRect().height >= 44) }; })()`);
+const range = () => browser.evaluate(`(() => { const d = document.querySelector("dialog[data-range]"); if (!d) return null;
+  const edges = [...d.querySelectorAll("[data-day].edge")].map((b) => b.getAttribute("data-day"));
+  const hiddenOf = (e) => !e || e.hidden || e.getBoundingClientRect().height === 0;
+  return { open: d.open, title: d.querySelector("#range-title").textContent.trim(), edges: edges.join(","), today: (d.querySelector("[data-day].today") || { getAttribute: () => "" }).getAttribute("data-day"),
+    fieldsHidden: hiddenOf(d.querySelector("[data-date-field]")), clearHidden: hiddenOf(d.querySelector("[data-range-clear]")) }; })()`);
+const rangeOpen = () => until(`Boolean(document.querySelector("dialog[data-range]") && document.querySelector("dialog[data-range]").open)`);
+const inRange = async (selector) => { const ok = await browser.evaluate(`(() => { const e = document.querySelector('dialog[data-range] ' + ${JSON.stringify(selector)}); if (!e) return false; e.click(); return true; })()`); await sleep(250); return ok; };
+const boardDates = () => browser.evaluate(`(() => { const s = window.__boardFilters.read(); return s.from + "|" + s.dateLabel; })()`);
 const closeRecap = () => browser.evaluate(`(() => { const d = document.querySelector("dialog[data-recap]"); if (d && d.open) d.close(); return true; })()`);
 // The lines under one heading, up to the next heading (a line that ends with a colon and is not a list item).
 const section = (text, heading) => {
@@ -110,7 +124,15 @@ try {
   await openMenu();
   await pick("Daily update");
   await pick((await labels()).find((l) => /alpha/.test(l)));
+  const opened = (await rangeOpen()) ? await range() : null;
+  report("Daily update opens the date dialog, titled for the update", Boolean(opened?.open) && /update/i.test(opened.title), JSON.stringify(opened));
+  report("it opens with today chosen", Boolean(opened) && opened.today !== "" && opened.edges === opened.today, JSON.stringify(opened));
+  report("the choices that only make sense for the board filter are not offered", Boolean(opened) && opened.fieldsHidden === true && opened.clearHidden === true, JSON.stringify(opened));
+  const datesBefore = await boardDates();
+  await inRange("[data-range-apply]");
   const daily = (await shown()) ? await recap() : null;
+  report("for today the title is the day itself", /^Update \d{1,2} \S+ \d{4} · /.test(daily ? daily.text.split("\n")[0] : ""), daily && daily.text.split("\n")[0]);
+  report("applying leaves the board's own date filter as it was", (await boardDates()) === datesBefore, `${datesBefore} -> ${await boardDates()}`);
   const d = daily ? daily.text : "";
   report("Daily update has its three parts", ["Selesai hari ini:", "Sedang dikerjakan:", "Menunggu:"].every((h) => d.split("\n").includes(h)), d);
   report("the ticket accepted today is under done", /Ekspor klaim ke Excel/.test(section(d, "Selesai hari ini:")), section(d, "Selesai hari ini:"));
@@ -122,9 +144,69 @@ try {
   await openMenu();
   await pick("Daily update");
   await pick((await labels()).find((l) => /beta/.test(l)));
+  await rangeOpen();
+  await inRange("[data-range-apply]");
   const quiet = (await shown()) ? await recap() : null;
   report("a project with nothing running says so instead of showing empty parts", /Tidak ada yang berjalan/.test(quiet ? quiet.text : "") && !/Laporan bulanan lama/.test(quiet ? quiet.text : ""), quiet && quiet.text);
   await closeRecap();
+
+  // ---- a range instead of a day (gemini-config-23) ----
+  await openMenu();
+  await pick("Daily update");
+  await pick((await labels()).find((l) => /alpha/.test(l)));
+  await rangeOpen();
+  await inRange('[data-range-preset="last7"]');
+  const seven = await range();
+  report("Last 7 days marks a range that ends today", seven.edges.split(",").length === 2 && seven.edges.endsWith(seven.today), JSON.stringify(seven));
+  await inRange("[data-range-apply]");
+  const week = (await shown()) ? await recap() : null;
+  const wk = week ? week.text : "";
+  report("the week's text is titled with its range", /^Update .+ – .+ · work \/ alpha$/.test(wk.split("\n")[0]), wk.split("\n")[0]);
+  report("it has the three parts of a range", ["Selesai:", "Dikerjakan:", "Menunggu (saat ini):"].every((h) => wk.split("\n").includes(h)), wk);
+  report("the ticket accepted today is under done, the one accepted ten days ago is not", /Ekspor klaim ke Excel/.test(section(wk, "Selesai:")) && !/Arsip lama/.test(wk), section(wk, "Selesai:"));
+  report("the ticket in progress is under worked on", /Batas klaim/.test(section(wk, "Dikerjakan:")) && !/Batas klaim/.test(section(wk, "Selesai:")), section(wk, "Dikerjakan:"));
+  report("a ticket finished in the range is not also listed as worked on", !/Ekspor klaim/.test(section(wk, "Dikerjakan:")), section(wk, "Dikerjakan:"));
+  report("what waits now is listed with what it waits for", /Impor karyawan.*Baris ganda/.test(section(wk, "Menunggu (saat ini):")), section(wk, "Menunggu (saat ini):"));
+  report("notes and evidence stay out of a range too", Boolean(wk) && !/validasi sudah jalan/.test(wk) && !/node tests/.test(wk));
+  await closeRecap();
+
+  await openMenu();
+  await pick("Daily update");
+  await pick((await labels()).find((l) => /alpha/.test(l)));
+  await rangeOpen();
+  await inRange('[data-range-preset="last30"]');
+  await inRange("[data-range-apply]");
+  const month = (await shown()) ? await recap() : null;
+  report("Last 30 days also lists the ticket accepted ten days ago", /Arsip lama dirapikan/.test(section(month ? month.text : "", "Selesai:")) && /Ekspor klaim/.test(section(month ? month.text : "", "Selesai:")), section(month ? month.text : "", "Selesai:"));
+  await closeRecap();
+
+  await openMenu();
+  await pick("Daily update");
+  await pick((await labels()).find((l) => /beta/.test(l)));
+  await rangeOpen();
+  await inRange('[data-range-preset="last7"]');
+  await inRange("[data-range-apply]");
+  const quietWeek = (await shown()) ? await recap() : null;
+  report("a project with nothing in the range says so", /Tidak ada yang berjalan/.test(quietWeek ? quietWeek.text : "") && /rentang/.test(quietWeek ? quietWeek.text : ""), quietWeek && quietWeek.text);
+  await closeRecap();
+
+  await openMenu();
+  await pick("Daily update");
+  await pick((await labels()).find((l) => /alpha/.test(l)));
+  await rangeOpen();
+  await inRange("[data-range-cancel]");
+  // The menu comes back a moment after the dialog closes: wait for it, not for a fixed pause (aether-board-19).
+  await until(`document.querySelector("dialog[data-palette]").open`);
+  report("Cancel shows no text, changes no filter and goes back to the menu", !(await browser.evaluate(`Boolean(document.querySelector("dialog[data-recap]") && document.querySelector("dialog[data-recap]").open)`))
+    && (await boardDates()) === datesBefore && (await browser.evaluate(`document.querySelector("dialog[data-palette]").open`)), await boardDates());
+  // The board's own date filter still uses the same dialog, with its own choices back.
+  await pick((await labels()).find((l) => /^Date:/.test(l)));
+  const own = (await rangeOpen()) ? await range() : null;
+  report("the board's date filter opens the dialog with its own title and choices", Boolean(own?.open) && own.title === "Date range" && own.fieldsHidden === false && own.clearHidden === false, JSON.stringify(own));
+  await inRange('[data-range-preset="last7"]');
+  await inRange("[data-range-apply]");
+  report("and applying there filters the board, as before", /^\d{4}-\d{2}-\d{2}\|/.test(await boardDates()) && !(await browser.evaluate(`Boolean(document.querySelector("dialog[data-recap]") && document.querySelector("dialog[data-recap]").open)`)), await boardDates());
+  await browser.evaluate(`window.__boardFilters.clearDates(); true`);
 
   await browser.evaluate(`location.hash = "#work-alpha-2"; true`);
   await sleep(400);

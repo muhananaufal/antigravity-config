@@ -1342,6 +1342,17 @@ window.__initBoard = function () {
   var fieldButtons = all("[data-date-field]", dialog);
   var draftField = "created";
   function showField() { fieldButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-date-field") === draftField)); }); }
+  // Who the dialog is working for: null is the board's own date filter; a function is another caller that wants a range
+  // (the menu's Daily update, gemini-config-23).
+  var rangeFor = null;
+  var rangeTitle = dialog.querySelector("#range-title");
+  var rangeClear = dialog.querySelector("[data-range-clear]");
+  function rangeMode(onApply) {
+    rangeFor = onApply || null;
+    rangeTitle.textContent = rangeFor ? "Update period" : "Date range";
+    if (fieldButtons[0]) fieldButtons[0].parentNode.style.display = rangeFor ? "none" : "";
+    rangeClear.style.display = rangeFor ? "none" : "";
+  }
   var grid = dialog.querySelector("[data-range-grid]");
   var draft = { from: "", to: "" };
   var focusDay = today;
@@ -1457,6 +1468,7 @@ window.__initBoard = function () {
     col.querySelector("[data-less]").addEventListener("click", function () { limits[index] = PAGE; apply(); });
   });
   openButton.addEventListener("click", function () {
+    rangeMode(null);
     draft = { from: state.from, to: state.to };
     draftField = state.field;
     showField();
@@ -1479,7 +1491,17 @@ window.__initBoard = function () {
   all("[data-range-preset]", dialog).forEach(function (b) { b.addEventListener("click", function () { draft = PRESETS[b.getAttribute("data-range-preset")](); focusDay = draft.from; shownMonth = firstOf(draft.from); draw(false); }); });
   dialog.querySelector("[data-range-clear]").addEventListener("click", function () { draft = { from: "", to: "" }; draw(false); });
   dialog.querySelector("[data-range-cancel]").addEventListener("click", function () { dialog.close(); });
-  dialog.querySelector("[data-range-apply]").addEventListener("click", function () { state.from = draft.from; state.to = draft.to; state.field = draftField; dialog.close(); apply(); });
+  dialog.querySelector("[data-range-apply]").addEventListener("click", function () {
+    if (rangeFor) {
+      // Another caller's range: the board's own date filter is not touched.
+      var hand = rangeFor;
+      var picked = { from: draft.from || today, to: draft.to || draft.from || today };
+      dialog.close();
+      hand(picked);
+      return;
+    }
+    state.from = draft.from; state.to = draft.to; state.field = draftField; dialog.close(); apply();
+  });
   // The command menu drives these filters (gemini-config-20, option A): the filter row above is no longer shown.
   var optionsOf = function (selector) { return all(selector + ' [role="option"]').map(function (b) { return [b.getAttribute("data-value"), b.textContent]; }); };
   var labelOf = function (list, value) { for (var i = 0; i < list.length; i++) if (list[i][0] === value) return list[i][1]; return value; };
@@ -1491,6 +1513,15 @@ window.__initBoard = function () {
     projects: function () { return optionsOf("[data-project-picker]"); },
     sorts: function () { return optionsOf("[data-sort-picker]"); },
     setProject: function (value) { state.project = value; apply(); },
+    // Opens the date dialog on today for another caller; onApply gets { from, to } as YYYY-MM-DD.
+    pickRange: function (onApply) {
+      rangeMode(onApply);
+      draft = { from: today, to: today };
+      focusDay = today;
+      shownMonth = firstOf(addMonths(today, -1));
+      dialog.showModal();
+      draw(true);
+    },
     folders: function () { return knownFolders.slice(); },
     setFolder: setFolder,
     showAllFolders: showAllFolders,
@@ -1507,6 +1538,7 @@ window.__initBoard = function () {
   var applied = false;
   dialog.querySelector("[data-range-apply]").addEventListener("click", function () { applied = true; }, true);
   dialog.addEventListener("close", function () {
+    rangeMode(null);
     var back = !applied;
     applied = false;
     setTimeout(function () {
@@ -1994,7 +2026,8 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     }
     return lines.join(NL);
   }
-  function dailyText(project, label) {
+  function dailyText(project, label, range) {
+    if (range && !(range.from === range.to && range.from === dayOf(new Date().toISOString()))) return rangeText(project, label, range);
     var all = recapOf(project);
     var done = all.filter(function (r) { return r.status === "done" && sameDay(r.done_at); });
     var doing = inColumn(all, ["doing"]);
@@ -2003,6 +2036,32 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     var titles = function (rows, tail) { return rows.length ? rows.map(function (r) { return "- " + r.title + (tail ? ": " + tail(r) : ""); }) : ["- (tidak ada)"]; };
     var today = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
     return ["Update " + today + " · " + label, "Selesai hari ini:"].concat(titles(done), ["Sedang dikerjakan:"], titles(doing), ["Menunggu:"], titles(waiting, waitsFor)).join(NL);
+  }
+  // A range instead of today (gemini-config-23). Done and worked on are read from when each ticket's status moved; what
+  // waits is the state now and says so, because the board does not record who was waiting on a past day.
+  var dayOf = function (iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    var two = function (n) { return n < 10 ? "0" + n : String(n); };
+    return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+  };
+  var sayDay = function (day) { var p = day.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }); };
+  function rangeText(project, label, range) {
+    var all = recapOf(project);
+    var now = dayOf(new Date().toISOString());
+    var within = function (iso) { var day = dayOf(iso); return day !== "" && day >= range.from && day <= range.to; };
+    var done = all.filter(function (r) { return r.status === "done" && within(r.done_at); });
+    var reachesToday = range.from <= now && range.to >= now;
+    var worked = all.filter(function (r) {
+      if (done.indexOf(r) !== -1 || r.status === "cancelled") return false;
+      var moved = (r.moves || []).some(function (m) { return (m.to === "doing" || m.to === "review") && within(m.at); });
+      return moved || (reachesToday && r.column === "doing");
+    });
+    var waiting = inColumn(all, ["waiting", "review"]);
+    var period = range.from === range.to ? sayDay(range.from) : sayDay(range.from) + " – " + sayDay(range.to);
+    if (!done.length && !worked.length && !waiting.length) return "Tidak ada yang berjalan di " + label + " pada rentang ini (" + period + ").";
+    var titles = function (rows, tail) { return rows.length ? rows.map(function (r) { return "- " + r.title + (tail ? ": " + tail(r) : ""); }) : ["- (tidak ada)"]; };
+    return ["Update " + period + " · " + label, "Selesai:"].concat(titles(done), ["Dikerjakan:"], titles(worked), ["Menunggu (saat ini):"], titles(waiting, waitsFor)).join(NL);
   }
   function showRecap(title, text) {
     var d = document.querySelector("dialog[data-recap]");
@@ -2058,10 +2117,12 @@ const PALETTE_SCRIPT = `<script id="palette-script">
     if (!projects.length) return;
     var view = onTicket() && window.__board ? window.__board.tickets[decodeURIComponent(location.hash.slice(1))] : null;
     var here = view && view.recap ? view.recap.project : projects.length === 1 ? projects[0][0] : null;
-    [["Where were we", "tadi sampai mana lanjut ringkasan proyek", whereText], ["Daily update", "update harian standup laporan kabar", dailyText]].forEach(function (entry) {
+    [["Where were we", "tadi sampai mana lanjut ringkasan proyek", whereText, false], ["Daily update", "update harian mingguan bulanan standup laporan kabar rentang tanggal", dailyText, true]].forEach(function (entry) {
       var go = function (project) {
         var label = (projects.filter(function (p) { return p[0] === project; })[0] || [project, project])[1];
-        showRecap(entry[0] + " · " + label, entry[2](project, label));
+        var show = function (range) { showRecap(entry[0] + " · " + label, entry[2](project, label, range)); };
+        if (entry[3] && window.__boardFilters && window.__boardFilters.pickRange) window.__boardFilters.pickRange(show);
+        else show(null);
       };
       if (here) out.push({ label: entry[0], words: entry[1], run: function () { go(here); } });
       else out.push({ label: entry[0], words: entry[1], open: function () { return choices(entry[0] + ": which project", projects, null, go); } });
@@ -2300,6 +2361,7 @@ function ticketView(t, followers) {
     recap: { project: t.project, label: `${t.group} / ${t.name}`, title: t.title, status: t.status, column: columnOf(t), done_when: t.done_when || [],
       questions: (t.decisions || []).filter(isPending).map((d) => d.question), sessions: (t.sessions || []).length,
       note: (t.history || []).filter((h) => h.note).map((h) => ({ at: h.at, text: h.note })).pop() || null,
+      moves: (t.history || []).filter((h) => h.to).map((h) => ({ at: h.at, to: h.to })),
       done_at: ((t.history || []).filter((h) => h.to === "done").pop() || {}).at || "" },
     body: ticketSections(t, followers),
   };
