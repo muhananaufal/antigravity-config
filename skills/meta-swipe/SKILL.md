@@ -11,7 +11,7 @@ Berkas pendamping:
 
 | Berkas | Isi |
 | :--- | :--- |
-| `scripts/swipe-tools.mjs` | `init`, `validate`, `plan`, `diff`, `report`. Menjaga data swipe tetap sah dan membangun laporannya. |
+| `scripts/swipe-tools.mjs` | `init`, `validate`, `plan`, `diff`, `report`, `shot-add`. Menjaga data swipe tetap sah, menyimpan screenshot di samping laporan, dan membangun laporannya. |
 | `references/checklist-format.md` | Bentuk `checklist.json` dan berkas hasil, aturan tiap kolom, contoh lengkap. |
 | `references/swipe-playbook.md` | Cara menemukan fitur terkait, apa yang dicoba di tiap jenis layar, dan perilaku alat browser yang perlu diketahui. |
 | `scripts/phone-view.mjs` | Tangkapan layar pada lebar HP lewat Chrome berprofil khusus swipe: `open <url>` (user login sendiri di jendela itu), `shot <url> --out <png>`, `close`. Tidak punya perintah mengetik. |
@@ -82,7 +82,7 @@ flowchart TD
    ```
    `plan` ikut menampilkan pemeriksaan milik fitur terkait dan menandai `ASK FIRST` pada yang tidak bisa dibalik.
 5. **Sebut rencananya ke user sebelum mulai**: berapa pemeriksaan, fitur terkait apa yang ikut, dan aksi mana yang akan ditanyakan. Lalu minta user login sebagai tiap peran.
-6. **Jalankan** tiap pemeriksaan menurut §4. Catat hasilnya ke `<proyek>/.swipe/runs/<YYYY-MM-DD>-<cakupan>.json` begitu satu peran selesai, jangan ditumpuk di ingatan sampai akhir.
+6. **Jalankan** tiap pemeriksaan menurut §4. Catat hasilnya ke `<proyek>/.swipe/runs/<YYYY-MM-DD>-<cakupan>.json` (`"version": 2`) begitu satu peran selesai, jangan ditumpuk di ingatan sampai akhir. Screenshot dipasang ke hasilnya saat itu juga (§4 butir 6), bukan dikumpulkan di akhir.
 7. **Periksa data dan bandingkan:**
    ```bash
    node ~/.gemini/config/skills/meta-swipe/scripts/swipe-tools.mjs validate <checklist> <run>
@@ -125,6 +125,11 @@ Untuk tiap fitur dan tiap peran, minimal ada pemeriksaan untuk: jalur normal sam
 4. **Tunggu, baru baca.** Membaca halaman tepat setelah klik sering mengembalikan halaman lama. Tunggu sebentar, lalu baca alamat dan isi halamannya.
 5. **Bandingkan dengan harapan**, lalu baca console dan jaringan. Pemeriksaan yang layarnya benar tetapi memunculkan error console atau permintaan gagal dicatat `fail` bila harapannya menyebut "tanpa error", atau `pass` dengan error-nya dicatat bila tidak; `diff` akan menandainya sebagai error baru.
 6. **Catat** `observed` dengan apa yang tampil, bukan tafsirannya: "Halaman kosong bertuliskan Internal Server Error, isian Catatan hilang", bukan "validasi gagal".
+7. **Ambil screenshot** supaya user bisa melihat tampilannya tanpa mencoba sendiri. Wajib untuk tiap `fail`; untuk `pass`, ambil tiap layar yang berubah atau baru (satu layar boleh menjawab beberapa pemeriksaan). Gulung ke bagian yang dibicarakan dan tutup menu atau dialog yang tidak terkait dulu. Pasang lewat:
+   ```bash
+   node ~/.gemini/config/skills/meta-swipe/scripts/swipe-tools.mjs shot-add <run.json> --check <id>[,<id>] --from <path gambar yang dilaporkan alat browser> --caption "<apa yang terlihat>" [--dir <lokasi laporan>/<nama laporan tanpa .html>]
+   ```
+   `--dir` hanya pada screenshot pertama sebuah run; foldernya di samping laporan dan bernama sama. Layar yang tidak bisa difoto (datanya sudah tidak ada, butuh perangkat lain) ditulis di `notes` beserta alasannya; data tidak dibuat ulang hanya demi gambar tanpa izin user.
 
 Status yang dipakai:
 
@@ -193,7 +198,9 @@ Dari uji coba 10 November 2026 pada aplikasi contoh lokal dengan ekstensi Claude
 - [ ] Tiap aksi yang tidak bisa dibalik ditanyakan, dan jawabannya tercatat.
 - [ ] `validate` lulus untuk daftar periksa dan berkas run.
 - [ ] `diff` dijalankan bila ada run sebelumnya.
-- [ ] Laporan dibuat `swipe-tools report`, dirender, dan gambarnya dibaca.
+- [ ] Tiap `fail` punya screenshot, dan tiap layar yang berubah punya satu; layar yang tidak bisa difoto disebut di `notes`.
+- [ ] Laporan dibuat `swipe-tools report`, dirender, dan gambarnya dibaca, termasuk bagian Tampilan.
+- [ ] Laporan ke user menyebut folder screenshot-nya, dan bahwa gambarnya memuat data aplikasi.
 - [ ] Laporan ke user menyebut yang tidak dicoba dan data yang dibuat.
 - [ ] Bila swipe ini untuk sebuah tiket papan: laporannya ditautkan ke tiket itu (`board link`, `skills/meta-board/SKILL.md` §1).
 - [ ] Tab yang dibuka untuk swipe ditutup.
