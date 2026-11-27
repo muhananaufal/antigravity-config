@@ -9,6 +9,8 @@
 //                                                                 what changed between two runs
 //   node swipe-tools.mjs report <checklist.json> <run.json> --out <file.html> [--prev <old-run.json>] [--replace]
 //                                                                 build the HTML report on the shared doc-style
+//   node swipe-tools.mjs shot-add <run.json> --check a[,b] --from <image> --caption "<text>" [--dir <folder>]
+//                                                                 copy a screenshot next to the report and record it
 //
 // Exit codes: 0 ok, 1 the data has problems, 2 usage or environment error.
 // No dependencies; Node 18+. The report skeleton comes from meta-prd's doc-tools, never from this file.
@@ -23,6 +25,7 @@ const DOC_TOOLS = path.join(HERE, "..", "..", "meta-prd", "scripts", "doc-tools.
 
 const KINDS = ["read", "write", "irreversible"];
 const STATUSES = ["pass", "fail", "blocked", "skipped"];
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const CREDENTIAL_KEY = /pass(word|wd)?$|secret|token|api[-_]?key|cookie|authorization|credential/i;
 const CREDENTIAL_QUERY = /[?&](token|access_token|password|passwd|secret|api_?key|key|signature)=[^&\s]+/i;
@@ -131,7 +134,20 @@ function validateRun(run, list) {
   const problems = [];
   if (run === null || typeof run !== "object" || Array.isArray(run)) return ["run must be a JSON object"];
   findCredentials(run, "", problems);
-  if (run.version !== 1) problems.push("version must be 1");
+  // Version 2 runs carry screenshots: the folder they live in, and one per failing check at least.
+  // Version 1 runs predate screenshots and stay valid as they are.
+  if (run.version !== 1 && run.version !== 2) problems.push("version must be 1 or 2");
+  const withShots = run.version === 2;
+  let shotDir = null;
+  if (run.screenshotDir === undefined || run.screenshotDir === null) {
+    if (withShots) problems.push('version 2 needs "screenshotDir": the folder next to the report, named like the report, that holds its screenshots');
+  } else if (!isText(run.screenshotDir) || !path.isAbsolute(run.screenshotDir)) {
+    problems.push('"screenshotDir" must be an absolute path');
+  } else if (!fs.existsSync(run.screenshotDir) || !fs.statSync(run.screenshotDir).isDirectory()) {
+    problems.push(`screenshotDir ${run.screenshotDir} not found`);
+  } else {
+    shotDir = run.screenshotDir;
+  }
   if (run.project !== list.project) problems.push(`project "${run.project}" does not match the checklist project "${list.project}"`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(run.date || "") || Number.isNaN(Date.parse(run.date))) problems.push("date must be YYYY-MM-DD");
   if (!isText(run.scope) || !KEBAB.test(run.scope)) problems.push('"scope" must be a lowercase kebab-case name (it goes into the report file name)');
@@ -154,6 +170,20 @@ function validateRun(run, list) {
     if (!executed && !isText(result.reason)) problems.push(`${where}: status ${result.status} needs "reason"`);
     if (executed && check.kind === "irreversible" && result.confirmed !== true) {
       problems.push(`${where}: the check is irreversible; it may only be executed after the owner said yes, recorded as "confirmed": true`);
+    }
+    if (result.screenshots !== undefined) {
+      if (!Array.isArray(result.screenshots)) problems.push(`${where}: "screenshots" must be a list`);
+      else if (run.screenshotDir === undefined || run.screenshotDir === null) problems.push(`${where}: screenshots need "screenshotDir" on the run`);
+      for (const shot of Array.isArray(result.screenshots) ? result.screenshots : []) {
+        const file = shot?.file;
+        if (!isText(file) || /[\\/]/.test(file) || file === "." || file === "..") problems.push(`${where}: screenshot "${file}" must be a file name inside screenshotDir`);
+        else if (!IMAGE_EXTENSIONS.includes(path.extname(file).toLowerCase())) problems.push(`${where}: screenshot "${file}" must be a .png, .jpg, .jpeg or .webp file`);
+        else if (shotDir && !fs.existsSync(path.join(shotDir, file))) problems.push(`${where}: screenshot "${file}" not found in screenshotDir`);
+        if (!isText(shot?.caption)) problems.push(`${where}: screenshot "${file}" needs a "caption": what the image shows`);
+      }
+    }
+    if (withShots && result.status === "fail" && !(Array.isArray(result.screenshots) && result.screenshots.length)) {
+      problems.push(`${where}: status fail needs at least one screenshot (swipe-tools shot-add)`);
     }
     if (result.console !== undefined && !(Array.isArray(result.console) && result.console.every(isText))) problems.push(`${where}: "console" must be a list of strings`);
     if (result.network !== undefined) {
@@ -307,6 +337,7 @@ function cmdDiff(args) {
   return 0;
 }
 
+const shotsOf = (result) => (Array.isArray(result.screenshots) ? result.screenshots : []);
 const esc = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\{\{/g, "{ {");
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -398,13 +429,26 @@ function buildSections(list, run, prev, files) {
       return [
         `<td><b>${esc(check.title)}</b><br><span class="lbl wrap-ok">${esc(features.get(check.feature).label)} · ${esc(check.id)}</span><ol>${steps}</ol></td>`,
         `<td>${esc(check.expect)}</td>`,
-        `<td>${esc(r.observed || r.reason)}</td>`,
+        `<td>${esc(r.observed || r.reason)}${shotsOf(r).length ? `<br><a href="#shot-${esc(r.check)}">Lihat ${shotsOf(r).length} screenshot</a>` : ""}</td>`,
         `<td>${STATUS_PILL[r.status]}</td>`,
       ];
     });
     return `      <h3>${esc(role.label)}</h3>\n${table(["Yang dicoba", "Diharapkan", "Yang terjadi", "Status"], rows)}`;
   });
   sections.push(["hasil", "Hasil per peran", "Tiap baris satu pemeriksaan dari daftar periksa, dengan langkah yang dijalankan.", perRole.join("\n")]);
+
+  // Screenshots, linked relative to the report so the folder travels with it.
+  const shown = results.filter((r) => shotsOf(r).length);
+  if (shown.length) {
+    const base = path.relative(files.outDir, run.screenshotDir).split(path.sep).join("/");
+    const src = (file) => esc(`${base ? `${base}/` : ""}${encodeURIComponent(file)}`);
+    const blocks = shown.map((r) => {
+      const check = checks.get(r.check);
+      const figures = shotsOf(r).map((shot) => `          <figure><a class="screen browser" href="${src(shot.file)}" target="_blank" rel="noopener"><img src="${src(shot.file)}" alt="${esc(shot.caption)}"></a><figcaption>${esc(shot.caption)}</figcaption></figure>`).join("\n");
+      return `      <div id="shot-${esc(r.check)}">\n        <h3>${esc(check.title)}</h3>\n        <p class="lbl wrap-ok">${esc(roles.get(check.role).label)} · ${esc(check.id)} · ${STATUS_PILL[r.status]}</p>\n        <div class="grid-2">\n${figures}\n        </div>\n      </div>`;
+    });
+    sections.push(["tampilan", "Tampilan", `Screenshot yang diambil selama swipe; klik gambar untuk membukanya penuh. Gambar memuat data aplikasi apa adanya (nama, lokasi, angka): simpan di folder dokumen lokal dan jangan dikirim keluar tanpa disaring. Folder gambarnya <code>${esc(path.basename(run.screenshotDir))}</code> harus ikut bila laporan ini dipindah.`, blocks.join("\n")]);
+  }
 
   // Errors
   const errorRows = results.flatMap((r) => errorLines(r).map((line) => [named(r.check, roles.get(checks.get(r.check).role).label), `<td><code>${esc(line)}</code></td>`]));
@@ -459,7 +503,7 @@ function cmdReport(args) {
   if (made.status !== 0) throw new UsageError(`doc-tools new failed: ${(made.stdout || "") + (made.stderr || "")}`);
   let html = fs.readFileSync(draft, "utf8");
 
-  const built = buildSections(list, run, prev || null, { checklist: checklistFile, run: runFile, prev: prevFile });
+  const built = buildSections(list, run, prev || null, { checklist: checklistFile, run: runFile, prev: prevFile, outDir: path.dirname(target) });
   const start = html.indexOf('<section id="ringkasan">');
   const end = html.indexOf('<footer class="doc">');
   if (start === -1 || end === -1) throw new UsageError("the doc-tools template changed shape: cannot find the summary section or the footer");
@@ -498,6 +542,47 @@ function cmdReport(args) {
   return 0;
 }
 
+// Copies one screenshot into the run's screenshot folder (next to the report, named like it) as
+// NN-<first check>.<ext>, and records it on every named check's result. One screen often answers
+// several checks, so one file may be shared.
+function cmdShotAdd(args) {
+  const checkArg = option(args, "--check");
+  const from = option(args, "--from");
+  const caption = option(args, "--caption");
+  const dirArg = option(args, "--dir");
+  const [runFile] = args;
+  if (!runFile || !checkArg || !from || !caption) {
+    throw new UsageError('usage: shot-add <run.json> --check a[,b] --from <image> --caption "<what it shows>" [--dir <folder>]');
+  }
+  const run = readJson(runFile);
+  if (!fs.existsSync(from)) throw new UsageError(`file not found: ${from}`);
+  const ext = path.extname(from).toLowerCase();
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new UsageError(`${from} is not a .png, .jpg, .jpeg or .webp file`);
+  const ids = checkArg.split(",").map((s) => s.trim()).filter(Boolean);
+  const results = Array.isArray(run.results) ? run.results : [];
+  const targets = ids.map((id) => {
+    const result = results.find((r) => r?.check === id);
+    if (!result) throw new UsageError(`no result for "${id}" in ${runFile}; record the result first`);
+    return result;
+  });
+  let dir = run.screenshotDir ? path.resolve(run.screenshotDir) : null;
+  if (dirArg) {
+    const wanted = path.resolve(dirArg);
+    if (dir && dir !== wanted) throw new UsageError(`the run already keeps its screenshots in ${dir}`);
+    dir = wanted;
+  }
+  if (!dir) throw new UsageError("the first screenshot of a run needs --dir <folder next to the report, named like the report>");
+  fs.mkdirSync(dir, { recursive: true });
+  const used = fs.readdirSync(dir).map((name) => /^(\d+)-/.exec(name)).filter(Boolean).map((m) => Number(m[1]));
+  const name = `${String((used.length ? Math.max(...used) : 0) + 1).padStart(2, "0")}-${ids[0]}${ext}`;
+  fs.copyFileSync(from, path.join(dir, name));
+  run.screenshotDir = dir;
+  for (const result of targets) result.screenshots = [...(Array.isArray(result.screenshots) ? result.screenshots : []), { file: name, caption }];
+  fs.writeFileSync(runFile, `${JSON.stringify(run, null, 2)}\n`);
+  console.log(`added ${path.join(dir, name)} to ${ids.join(", ")}`);
+  return 0;
+}
+
 function cmdInit(args) {
   const project = option(args, "--project");
   const [dir] = args;
@@ -515,9 +600,9 @@ function cmdInit(args) {
 }
 
 const [command, ...rest] = process.argv.slice(2);
-const COMMANDS = { init: cmdInit, validate: cmdValidate, plan: cmdPlan, diff: cmdDiff, report: cmdReport };
+const COMMANDS = { init: cmdInit, validate: cmdValidate, plan: cmdPlan, diff: cmdDiff, report: cmdReport, "shot-add": cmdShotAdd };
 try {
-  if (!COMMANDS[command]) throw new UsageError("usage: swipe-tools.mjs <init|validate|plan|diff|report> ...");
+  if (!COMMANDS[command]) throw new UsageError("usage: swipe-tools.mjs <init|validate|plan|diff|report|shot-add> ...");
   process.exit(COMMANDS[command](rest));
 } catch (error) {
   if (!(error instanceof UsageError)) throw error;
