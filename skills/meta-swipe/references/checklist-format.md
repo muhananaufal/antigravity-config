@@ -11,7 +11,7 @@ Dua jenis berkas, dua umur yang berbeda:
 
 Laporan HTML bukan sumber data. Ia dibangun dari dua berkas ini dan boleh dibuat ulang kapan saja.
 
-`.swipe/` ikut di-commit ke repo proyek: daftar periksa hanya berguna bila ikut berpindah bersama kode yang diperiksanya. Bila proyek tidak menginginkannya di git, itu keputusan user; jangan menambah baris `.gitignore` tanpa diminta.
+`.swipe/` disimpan di folder proyek tetapi **TIDAK di-commit** (keputusan user 16 November 2026, `manunggal-purchasing`: "tolong .swipe jangan di commit"). Ia catatan kerja lokal, bukan bagian produk yang dilihat rekan tim di pull request. Jangan `git add` folder itu, termasuk lewat `git add .` atau `git add -A`; stage berkas proyek satu per satu. Folder itu akan tampil sebagai untracked: itu wajar. Menambahkannya ke `.gitignore` atau `.git/info/exclude` hanya bila user memintanya.
 
 ---
 
@@ -206,7 +206,7 @@ Dua swipe hanya setara bila langkah pemeriksaannya sama. Bila langkah sebuah pem
 
 **Edge Case 1: dua swipe di hari yang sama dengan cakupan sama.** Bedakan lewat cakupan (`reimbursement-pagi`, `reimbursement-setelah-fix`), bukan dengan menimpa.
 
-**Edge Case 2: fitur dihapus dari aplikasi.** Pemeriksaannya dihapus dari daftar periksa di commit yang sama dengan penghapusan fiturnya, dan disebut di laporan swipe berikutnya.
+**Edge Case 2: fitur dihapus dari aplikasi.** Pemeriksaannya JANGAN dihapus dari daftar periksa selama ada berkas run lama yang merujuknya: `validate` dan `report` akan menolak run lama itu ("unknown check"). Ganti judulnya menjadi "TIDAK BERLAKU sejak <alasan>" dan langkahnya "tidak dijalankan lagi"; `diff` lalu menampilkannya di `notRerun`. Sebut di laporan swipe berikutnya.
 
 **Edge Case 3: peran baru.** Tambah di `roles`, lalu tambah pemeriksaan per fitur untuk peran itu; pemeriksaan peran lain tidak disalin begitu saja, karena izinnya berbeda.
 

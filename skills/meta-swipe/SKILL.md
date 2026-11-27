@@ -39,7 +39,7 @@ Tanyakan hanya yang belum terjawab oleh pesan user, dalam satu giliran:
 2. **Fitur apa**: semua, atau fitur tertentu. Untuk fitur tertentu, fitur terkaitnya dicari sendiri (§3) dan disebutkan ke user sebelum mulai.
 3. **Apakah server sudah menyala**, dan dari branch atau commit mana. Agen tidak menyalakan server, migrasi, atau seeder tanpa diminta.
 
-Yang tidak perlu ditanyakan: tempat menyimpan daftar periksa (selalu `.swipe/` di repo proyek), format laporan (selalu HTML), dan pembersihan data (tidak pernah otomatis).
+Yang tidak perlu ditanyakan: tempat menyimpan daftar periksa (selalu `.swipe/` di folder proyek, **tidak di-commit**; lihat `references/checklist-format.md`), format laporan (selalu HTML), dan pembersihan data (tidak pernah otomatis).
 
 ---
 
