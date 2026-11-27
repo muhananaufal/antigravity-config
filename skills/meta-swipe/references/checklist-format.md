@@ -11,7 +11,7 @@ Dua jenis berkas, dua umur yang berbeda:
 
 Laporan HTML bukan sumber data. Ia dibangun dari dua berkas ini dan boleh dibuat ulang kapan saja.
 
-`.swipe/` ikut di-commit ke repo proyek: daftar periksa hanya berguna bila ikut berpindah bersama kode yang diperiksanya. Bila proyek tidak menginginkannya di git, itu keputusan user; jangan menambah baris `.gitignore` tanpa diminta.
+`.swipe/` disimpan di folder proyek tetapi **TIDAK di-commit** (keputusan user 16 November 2026, `manunggal-purchasing`: "tolong .swipe jangan di commit"). Ia catatan kerja lokal, bukan bagian produk yang dilihat rekan tim di pull request. Jangan `git add` folder itu, termasuk lewat `git add .` atau `git add -A`; stage berkas proyek satu per satu. Folder itu akan tampil sebagai untracked: itu wajar. Menambahkannya ke `.gitignore` atau `.git/info/exclude` hanya bila user memintanya.
 
 ---
 
@@ -104,20 +104,27 @@ Ragu antara `write` dan `irreversible`: pilih `irreversible`. Salah ke arah itu 
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "project": "hris",
   "date": "2026-11-10",
   "scope": "reimbursement",
   "basis": "staging 797a07f3, 2 berkas belum di-commit",
   "browser": "Chrome lewat ekstensi Claude in Chrome, jendela 1920x957",
+  "screenshotDir": "C:/Projects/hris/.docs/hris-swipe-2026-11-10-reimbursement",
   "results": [
-    { "check": "reimbursement-karyawan-ajukan", "status": "pass", "observed": "Kembali ke daftar, klaim #41 berstatus Pending di baris teratas" },
+    {
+      "check": "reimbursement-karyawan-ajukan",
+      "status": "pass",
+      "observed": "Kembali ke daftar, klaim #41 berstatus Pending di baris teratas",
+      "screenshots": [{ "file": "01-reimbursement-karyawan-ajukan.jpg", "caption": "Daftar klaim, #41 Pending di baris teratas" }]
+    },
     {
       "check": "reimbursement-karyawan-ajukan-tanpa-rute",
       "status": "fail",
       "observed": "Halaman putih bertuliskan Server Error; isian yang sudah diketik hilang",
       "console": ["Uncaught TypeError: routes is undefined"],
-      "network": [{ "method": "POST", "url": "/reimburse/store", "status": 500 }]
+      "network": [{ "method": "POST", "url": "/reimburse/store", "status": 500 }],
+      "screenshots": [{ "file": "02-reimbursement-karyawan-ajukan-tanpa-rute.jpg", "caption": "Halaman Server Error setelah Simpan" }]
     },
     { "check": "reimbursement-hrd-hapus", "status": "skipped", "reason": "Tidak bisa dibalik; user memilih tidak dijalankan" }
   ],
@@ -130,6 +137,7 @@ Ragu antara `write` dan `irreversible`: pilih `irreversible`. Salah ke arah itu 
 
 | Kolom | Aturan |
 | :--- | :--- |
+| `version` | `2` untuk swipe baru (dengan screenshot). Run lama ber-`version: 1` tetap sah tanpa screenshot dan tidak perlu diubah. |
 | `project` | Sama dengan daftar periksa. |
 | `date` | `YYYY-MM-DD`, tanggal swipe dijalankan. |
 | `scope` | Huruf kecil dan tanda hubung; masuk ke nama berkas laporan. `semua` untuk swipe penuh. |
@@ -138,6 +146,7 @@ Ragu antara `write` dan `irreversible`: pilih `irreversible`. Salah ke arah itu 
 | `results` | Satu entri per pemeriksaan yang masuk cakupan swipe ini. Pemeriksaan di luar cakupan tidak ditulis; laporan mendaftarnya sendiri sebagai "di luar cakupan". |
 | `created` | Semua data yang dibuat: sebagai siapa, apa, di mana. Kosong berarti tidak ada. |
 | `notes` | Keadaan yang memengaruhi cara membaca hasil: data awal, hal yang tidak bisa dicoba. |
+| `screenshotDir` | Wajib di `version: 2`. Path absolut folder gambar, **di samping laporan dan bernama sama dengan laporannya** tanpa `.html` (laporan `.docs/x/hris-swipe-2026-11-10-reimbursement.html` → folder `.docs/x/hris-swipe-2026-11-10-reimbursement/`). Diisi oleh `shot-add --dir` saat screenshot pertama. Folder itu ikut dipindah bila laporannya dipindah. |
 
 ### 2.1 Entri `results`
 
@@ -150,6 +159,7 @@ Ragu antara `write` dan `irreversible`: pilih `irreversible`. Salah ke arah itu 
 | `confirmed` | `pass` atau `fail` pada pemeriksaan `irreversible` | `true`, hanya setelah user menjawab ya untuk aksi itu. |
 | `console` | Opsional | Daftar teks error atau peringatan console selama pemeriksaan. |
 | `network` | Opsional | Daftar `{ "method", "url", "status" }` untuk permintaan yang gagal atau relevan. `url` cukup path-nya. |
+| `screenshots` | Wajib untuk `fail` di `version: 2`; untuk `pass`, ambil tiap layar yang berubah | Daftar `{ "file", "caption" }`. `file` nama berkas di `screenshotDir` (`.png`, `.jpg`, `.jpeg`, `.webp`), bukan path. `caption` apa yang terlihat di gambar. Jangan ditulis tangan: pakai `shot-add`, yang menyalin gambar dan mengisi kolom ini. Satu gambar boleh dipakai beberapa pemeriksaan bila satu layar menjawab semuanya. |
 
 ---
 
@@ -166,6 +176,9 @@ Ragu antara `write` dan `irreversible`: pilih `irreversible`. Salah ke arah itu 
 | `needs "observed"` / `needs "reason"` | Hasil tanpa keterangan | Tulis apa yang tampil, atau kenapa tidak dijalankan. |
 | `the check is irreversible` | Pemeriksaan `irreversible` dicatat dijalankan tanpa `confirmed` | Kalau user memang mengiyakan, isi `confirmed: true`. Kalau tidak, statusnya `skipped`. |
 | `no roles` / `no features` / `no checks` | Kerangka hasil `init` belum diisi | Isi dulu. Kerangka kosong sengaja tidak dianggap sah. |
+| `version 2 needs "screenshotDir"` | Run baru belum punya folder gambar | Jalankan `shot-add ... --dir <folder di samping laporan>` untuk screenshot pertama. |
+| `status fail needs at least one screenshot` | Pemeriksaan rusak tanpa gambar | Ambil screenshot layar yang rusak, lalu `shot-add`. |
+| `screenshot "..." not found` / `must be a file name` / `needs a "caption"` | Rujukan gambar yang putus, berisi path, atau tanpa keterangan | Tambah lewat `shot-add`, jangan menulis kolomnya tangan. |
 
 `validate` keluar dengan kode 1 bila ada berkas yang bermasalah dan 2 bila perintahnya salah atau berkasnya tidak terbaca.
 
@@ -206,7 +219,7 @@ Dua swipe hanya setara bila langkah pemeriksaannya sama. Bila langkah sebuah pem
 
 **Edge Case 1: dua swipe di hari yang sama dengan cakupan sama.** Bedakan lewat cakupan (`reimbursement-pagi`, `reimbursement-setelah-fix`), bukan dengan menimpa.
 
-**Edge Case 2: fitur dihapus dari aplikasi.** Pemeriksaannya dihapus dari daftar periksa di commit yang sama dengan penghapusan fiturnya, dan disebut di laporan swipe berikutnya.
+**Edge Case 2: fitur dihapus dari aplikasi.** Pemeriksaannya JANGAN dihapus dari daftar periksa selama ada berkas run lama yang merujuknya: `validate` dan `report` akan menolak run lama itu ("unknown check"). Ganti judulnya menjadi "TIDAK BERLAKU sejak <alasan>" dan langkahnya "tidak dijalankan lagi"; `diff` lalu menampilkannya di `notRerun`. Sebut di laporan swipe berikutnya.
 
 **Edge Case 3: peran baru.** Tambah di `roles`, lalu tambah pemeriksaan per fitur untuk peran itu; pemeriksaan peran lain tidak disalin begitu saja, karena izinnya berbeda.
 

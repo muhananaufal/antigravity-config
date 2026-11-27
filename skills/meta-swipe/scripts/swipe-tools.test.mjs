@@ -203,6 +203,91 @@ for (const [name, mutate, pattern] of RUN_MUTATIONS) {
   expect("report: refuses an invalid run", refuse.code === 1 && !fs.existsSync(path.join(TMP, "hris-swipe-2026-11-10-bad.html")), refuse.text);
 }
 
+// --- screenshots (run version 2) ----------------------------------------------------------------
+{
+  const shots = path.join(TMP, "hris-swipe-2026-11-27-reimbursement");
+  fs.mkdirSync(shots, { recursive: true });
+  for (const name of ["01-reimbursement-karyawan-submit.png", "02-reimbursement-hrd-list.jpg"]) fs.writeFileSync(path.join(shots, name), "img");
+  const shotRun = () => {
+    const run = newRun();
+    run.version = 2;
+    run.date = "2026-11-27";
+    run.screenshotDir = shots;
+    run.results[0].screenshots = [{ file: "01-reimbursement-karyawan-submit.png", caption: "Simpan menjawab 500" }];
+    run.results[1].screenshots = [{ file: "02-reimbursement-hrd-list.jpg", caption: "Tabel klaim, 12 baris" }];
+    return run;
+  };
+  const goodShots = write("shots-run.json", shotRun());
+  const ok = tool("validate", goodChecklist, goodShots);
+  expect("screenshots: a version 2 run with screenshots passes", ok.code === 0, ok.text);
+
+  const SHOT_MUTATIONS = [
+    ["fail without screenshot", (r) => { delete r.results[0].screenshots; }, /result "reimbursement-karyawan-submit".*fail needs at least one screenshot/],
+    ["missing screenshotDir", (r) => { delete r.screenshotDir; }, /version 2 needs "screenshotDir"/],
+    ["screenshotDir does not exist", (r) => { r.screenshotDir = path.join(TMP, "nowhere"); }, /screenshotDir .* not found/],
+    ["file not in the folder", (r) => { r.results[1].screenshots[0].file = "09-gone.png"; }, /screenshot "09-gone.png" not found/],
+    ["file with a path", (r) => { r.results[1].screenshots[0].file = "../02-reimbursement-hrd-list.jpg"; }, /must be a file name inside screenshotDir/],
+    ["not an image", (r) => { r.results[1].screenshots[0].file = "notes.txt"; }, /must be a \.png, \.jpg, \.jpeg or \.webp file/],
+    ["missing caption", (r) => { delete r.results[1].screenshots[0].caption; }, /needs a "caption"/],
+  ];
+  for (const [name, mutate, pattern] of SHOT_MUTATIONS) {
+    const data = shotRun();
+    const before = JSON.stringify(data);
+    mutate(data);
+    if (JSON.stringify(data) === before) { failures++; console.log(`NOT APPLIED  ${name}`); continue; }
+    const r = tool("validate", goodChecklist, write("bad-shots-run.json", data));
+    expect(`screenshots: ${name}`, r.code === 1 && pattern.test(r.text), r.text);
+  }
+  const legacy = tool("validate", goodChecklist, goodNew);
+  expect("screenshots: a version 1 run without screenshots still passes", legacy.code === 0, legacy.text);
+
+  // shot-add copies the image next to the report and records it on the result(s).
+  const addDir = path.join(TMP, "hris-swipe-2026-11-27-add");
+  const addRun = newRun();
+  addRun.version = 2;
+  addRun.date = "2026-11-27";
+  const addFile = write("add-run.json", addRun);
+  const source = path.join(TMP, "screenshot-1795763484561-16.jpg");
+  fs.writeFileSync(source, "jpeg");
+  const first = tool("shot-add", addFile, "--check", "reimbursement-karyawan-submit", "--from", source, "--caption", "Form tersimpan", "--dir", addDir);
+  const afterFirst = JSON.parse(fs.readFileSync(addFile, "utf8"));
+  expect("shot-add: copies as 01-<check>.<ext> and records it",
+    first.code === 0 && fs.existsSync(path.join(addDir, "01-reimbursement-karyawan-submit.jpg"))
+      && afterFirst.screenshotDir === addDir
+      && afterFirst.results[0].screenshots?.[0]?.file === "01-reimbursement-karyawan-submit.jpg"
+      && afterFirst.results[0].screenshots[0].caption === "Form tersimpan", first.text + JSON.stringify(afterFirst.results[0]));
+  const second = tool("shot-add", addFile, "--check", "reimbursement-hrd-list,field-duty-karyawan-list", "--from", source, "--caption", "Satu layar untuk dua pemeriksaan");
+  const afterSecond = JSON.parse(fs.readFileSync(addFile, "utf8"));
+  expect("shot-add: the next number, one file shared by several checks",
+    second.code === 0 && fs.existsSync(path.join(addDir, "02-reimbursement-hrd-list.jpg"))
+      && afterSecond.results[1].screenshots?.[0]?.file === "02-reimbursement-hrd-list.jpg"
+      && afterSecond.results[3].screenshots?.[0]?.file === "02-reimbursement-hrd-list.jpg", second.text);
+  const noResult = tool("shot-add", addFile, "--check", "booking-karyawan-list", "--from", source, "--caption", "x");
+  expect("shot-add: refuses a check without a result", noResult.code === 2 && /no result for "booking-karyawan-list"/.test(noResult.text), noResult.text);
+  const noSource = tool("shot-add", addFile, "--check", "reimbursement-hrd-list", "--from", path.join(TMP, "missing.png"), "--caption", "x");
+  expect("shot-add: refuses a missing image", noSource.code === 2 && /file not found/.test(noSource.text), noSource.text);
+  const noDir = newRun();
+  noDir.version = 2;
+  const noDirFile = write("nodir-run.json", noDir);
+  const firstNoDir = tool("shot-add", noDirFile, "--check", "reimbursement-hrd-list", "--from", source, "--caption", "x");
+  expect("shot-add: the first screenshot needs --dir", firstNoDir.code === 2 && /--dir/.test(firstNoDir.text), firstNoDir.text);
+
+  // The report shows them, relative to where the report is written.
+  const out = path.join(TMP, "hris-swipe-2026-11-27-reimbursement.html");
+  const r = tool("report", goodChecklist, goodShots, "--out", out);
+  expect("screenshots: report written", r.code === 0 && fs.existsSync(out), r.text);
+  if (fs.existsSync(out)) {
+    const html = fs.readFileSync(out, "utf8");
+    expect("screenshots: images link relative to the report", html.includes('src="hris-swipe-2026-11-27-reimbursement/01-reimbursement-karyawan-submit.png"')
+      && html.includes('href="hris-swipe-2026-11-27-reimbursement/02-reimbursement-hrd-list.jpg"'), html.slice(html.indexOf('id="tampilan"'), html.indexOf('id="tampilan"') + 600));
+    expect("screenshots: captions and the check title are shown", html.includes("<figcaption>Simpan menjawab 500") && html.includes("Mengajukan klaim"));
+    expect("screenshots: the results table points to them", html.includes('href="#shot-reimbursement-karyawan-submit"'));
+    expect("screenshots: the report warns that images hold app data", /memuat data aplikasi/.test(html));
+    const check = spawnSync(process.execPath, [DOC_TOOLS, "check", out], { encoding: "utf8" });
+    expect("screenshots: report passes doc-tools check", check.status === 0, (check.stdout || "") + (check.stderr || ""));
+  }
+}
+
 // --- init ---------------------------------------------------------------------------------------
 {
   const dir = path.join(TMP, "project");
